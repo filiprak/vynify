@@ -3,8 +3,45 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+import java.util.Properties
+
 kotlin {
     jvmToolchain(21)
+}
+
+/**
+ * Release signing, first match wins:
+ * 1. CI env vars: VYNIFY_KEYSTORE_FILE, VYNIFY_KEYSTORE_PASSWORD, VYNIFY_KEY_ALIAS, VYNIFY_KEY_PASSWORD
+ * 2. A properties file (storeFile, storePassword, keyAlias, keyPassword) at
+ *    $VYNIFY_KEYSTORE_PROPERTIES or ~/.android-keys/vynify/keystore.properties
+ * 3. Otherwise the debug key, so release builds still work on any machine.
+ * Keystores and passwords never live in this repo.
+ */
+data class ReleaseKey(val file: File, val storePassword: String, val alias: String, val keyPassword: String)
+
+fun env(name: String): String? = providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
+
+val releaseKey: ReleaseKey? = run {
+    env("VYNIFY_KEYSTORE_FILE")?.let { path ->
+        return@run ReleaseKey(
+            file(path),
+            env("VYNIFY_KEYSTORE_PASSWORD") ?: error("VYNIFY_KEYSTORE_PASSWORD not set"),
+            env("VYNIFY_KEY_ALIAS") ?: error("VYNIFY_KEY_ALIAS not set"),
+            env("VYNIFY_KEY_PASSWORD") ?: error("VYNIFY_KEY_PASSWORD not set"),
+        )
+    }
+    val propsFile = file(
+        env("VYNIFY_KEYSTORE_PROPERTIES")
+            ?: "${System.getProperty("user.home")}/.android-keys/vynify/keystore.properties"
+    )
+    if (!propsFile.isFile) return@run null
+    val p = Properties().apply { propsFile.inputStream().use(::load) }
+    ReleaseKey(
+        file(p.getProperty("storeFile")),
+        p.getProperty("storePassword"),
+        p.getProperty("keyAlias"),
+        p.getProperty("keyPassword"),
+    )
 }
 
 android {
@@ -17,8 +54,20 @@ android {
         applicationId = "com.vynify.app"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        // CI passes increasing values so each build installs as an update
+        versionCode = env("VYNIFY_VERSION_CODE")?.toInt() ?: 1
+        versionName = env("VYNIFY_VERSION_NAME") ?: "1.0.0-dev"
+    }
+
+    signingConfigs {
+        if (releaseKey != null) {
+            create("release") {
+                storeFile = releaseKey.file
+                storePassword = releaseKey.storePassword
+                keyAlias = releaseKey.alias
+                keyPassword = releaseKey.keyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -32,9 +81,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Lets `assembleRelease` produce an installable APK out of the box.
-            // Replace with your own signing config before distributing.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (releaseKey != null) "release" else "debug")
         }
     }
 

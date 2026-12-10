@@ -11,8 +11,28 @@ The toolchain lives in the home dir (no system Java):
 export JAVA_HOME=$(ls -d ~/.jdks/jdk-21*) ANDROID_HOME=~/Android/Sdk
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew testDebugUnitTest      # JVM unit tests
-./gradlew assembleRelease        # R8-minified; signed with the debug key for now
+./gradlew assembleRelease        # R8-minified, signed with the release key if available
 ```
+
+### Signing & CI
+
+- Release key lives **outside the repo** in `~/.android-keys/vynify/` (`vynify-release.jks` +
+  `keystore.properties`). Never commit keystores or passwords; never print the passwords.
+  Losing the key means users can't update installed apps, so it must stay backed up.
+- `app/build.gradle.kts` signs releases from CI env vars (`VYNIFY_KEYSTORE_FILE`,
+  `VYNIFY_KEYSTORE_PASSWORD`, `VYNIFY_KEY_ALIAS`, `VYNIFY_KEY_PASSWORD`), else the local
+  properties file, else falls back to the debug key.
+- `.github/workflows/android.yml` runs tests and builds the signed release APK on every push/PR
+  (unzipped artifact `vynify-<version>.apk`, kept 30 days). `versionCode` = CI run number, so
+  every CI build installs over the previous one.
+- Every push to `master` moves the `latest` tag and replaces `vynify.apk` in the rolling
+  **"latest"** pre-release. Public download URL (linked in README, keep it stable):
+  `https://github.com/filiprak/vynify/releases/download/latest/vynify.apk`.
+  Pushing a `v*` tag creates a permanent versioned release.
+- Nothing is published unless the release keystore secret is present (debug-signed builds
+  would not update over release-signed installs).
+- Required repo secrets: `VYNIFY_KEYSTORE_BASE64`, `VYNIFY_KEYSTORE_PASSWORD`,
+  `VYNIFY_KEY_ALIAS`, `VYNIFY_KEY_PASSWORD`.
 
 Always run `testDebugUnitTest` and `assembleDebug` after changes, and `assembleRelease` after
 touching dependencies or anything the extractor/PoToken code relies on (R8 rules).
