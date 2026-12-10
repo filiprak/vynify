@@ -46,8 +46,9 @@ jobs:
             echo "SIGNED_WITH_RELEASE_KEY=false" >> "$GITHUB_ENV"
             exit 0
           fi
+          # Only the release step gets VYNIFY_KEYSTORE_FILE (with the passwords), so the
+          # other Gradle steps don't see a half-configured signing setup
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "VYNIFY_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
           echo "SIGNED_WITH_RELEASE_KEY=true" >> "$GITHUB_ENV"
 
       - name: Unit tests
@@ -55,6 +56,7 @@ jobs:
 
       - name: Build release APK
         env:
+          VYNIFY_KEYSTORE_FILE: ${{ env.SIGNED_WITH_RELEASE_KEY == 'true' && format('{0}/release.jks', runner.temp) || '' }}
           VYNIFY_KEYSTORE_PASSWORD: ${{ secrets.VYNIFY_KEYSTORE_PASSWORD }}
           VYNIFY_KEY_ALIAS: ${{ secrets.VYNIFY_KEY_ALIAS }}
           VYNIFY_KEY_PASSWORD: ${{ secrets.VYNIFY_KEY_PASSWORD }}
