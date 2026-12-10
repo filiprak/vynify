@@ -1,0 +1,132 @@
+package com.vynify.app.engine
+
+import android.net.Uri
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.TransferListener
+import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.getVisionOsUserAgent
+import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.isVisionOsStreamingUrl
+import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.isWebStreamingUrl
+
+/**
+ * Fetches YouTube media the way YouTube's own clients do. Implemented as a wrapper that rewrites each [DataSpec] before handing it
+ * to Media3's [DefaultHttpDataSource]:
+ *
+ * - `videoplayback` URLs get a `&rn=` request counter, and (if [rangeParameterEnabled]) the
+ *   requested byte range as a `&range=` query parameter instead of a `Range` header.
+ * - Requests are POSTs with the body `x\0`, like official clients.
+ * - Web-client URLs get Origin/Referer and fetch metadata headers; visionOS URLs get its UA.
+ */
+@UnstableApi
+class YoutubeDataSource private constructor(
+    private val upstream: DefaultHttpDataSource,
+    private val rangeParameterEnabled: Boolean,
+    private val rnParameterEnabled: Boolean,
+) : DataSource by upstream {
+
+    private var requestNumber = 0L
+
+    override fun open(dataSpec: DataSpec): Long {
+        val request = rewriteRequest(
+            url = dataSpec.uri.toString(),
+            position = dataSpec.position,
+            length = dataSpec.length,
+            requestNumber = requestNumber,
+            rangeParameterEnabled = rangeParameterEnabled,
+            rnParameterEnabled = rnParameterEnabled,
+        )
+        if (request.consumedRequestNumber) requestNumber++
+        val url = request.url
+
+        val headers = HashMap(dataSpec.httpRequestHeaders)
+        if (isWebStreamingUrl(url)) {
+            headers["Origin"] = YOUTUBE_BASE_URL
+            headers["Referer"] = YOUTUBE_BASE_URL
+            headers["Sec-Fetch-Dest"] = "empty"
+            headers["Sec-Fetch-Mode"] = "cors"
+            headers["Sec-Fetch-Site"] = "cross-site"
+        }
+        headers["TE"] = "trailers"
+        headers["User-Agent"] = if (isVisionOsStreamingUrl(url)) {
+            getVisionOsUserAgent(null)
+        } else {
+            DownloaderImpl.USER_AGENT
+        }
+
+        val rewritten = dataSpec.buildUpon()
+            .setUri(Uri.parse(url))
+            .setPosition(request.position)
+            .setLength(request.length)
+            .setHttpMethod(DataSpec.HTTP_METHOD_POST)
+            .setHttpBody(POST_BODY)
+            .setHttpRequestHeaders(headers)
+            .build()
+        return upstream.open(rewritten)
+    }
+
+    class Factory(
+        private val rangeParameterEnabled: Boolean,
+        private val rnParameterEnabled: Boolean,
+        private val transferListener: TransferListener? = null,
+    ) : DataSource.Factory {
+        override fun createDataSource(): DataSource {
+            val http = DefaultHttpDataSource.Factory()
+                .setUserAgent(null) // set per request in open()
+                .setAllowCrossProtocolRedirects(true)
+                .createDataSource()
+            transferListener?.let { http.addTransferListener(it) }
+            return YoutubeDataSource(http, rangeParameterEnabled, rnParameterEnabled)
+        }
+    }
+
+    /** Result of [rewriteRequest]. */
+    internal data class RewrittenRequest(
+        val url: String,
+        val position: Long,
+        val length: Long,
+        val consumedRequestNumber: Boolean,
+    )
+
+    internal companion object {
+        const val RN_PARAMETER = "&rn="
+
+        /**
+         * Pure URL/range rewriting (see the class doc). Only `videoplayback` URLs are touched.
+         * With the range parameter, the returned position/length are reset because the server
+         * answers with exactly the requested bytes.
+         */
+        fun rewriteRequest(
+            url: String,
+            position: Long,
+            length: Long,
+            requestNumber: Long,
+            rangeParameterEnabled: Boolean,
+            rnParameterEnabled: Boolean,
+        ): RewrittenRequest {
+            val path = runCatching { java.net.URI(url).path }.getOrNull().orEmpty()
+            if (!path.startsWith("/videoplayback")) {
+                return RewrittenRequest(url, position, length, consumedRequestNumber = false)
+            }
+            var newUrl = url
+            var consumed = false
+            if (rnParameterEnabled && !url.contains(RN_PARAMETER)) {
+                newUrl += RN_PARAMETER + requestNumber
+                consumed = true
+            }
+            if (!rangeParameterEnabled) {
+                return RewrittenRequest(newUrl, position, length, consumed)
+            }
+            val unset = C.LENGTH_UNSET.toLong()
+            if (position != 0L || length != unset) {
+                newUrl += "&range=$position-" + if (length != unset) "${position + length - 1}" else ""
+            }
+            return RewrittenRequest(newUrl, 0L, unset, consumed)
+        }
+
+        const val YOUTUBE_BASE_URL = "https://www.youtube.com"
+        val POST_BODY = byteArrayOf(0x78, 0)
+    }
+}

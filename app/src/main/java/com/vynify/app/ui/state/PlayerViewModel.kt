@@ -1,0 +1,156 @@
+package com.vynify.app.ui.state
+
+import android.app.Application
+import android.content.ComponentName
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.vynify.app.engine.MusicEngine
+import com.vynify.app.engine.Track
+import com.vynify.app.playback.PlaybackService
+import com.vynify.app.playback.ResolvedCache
+import com.vynify.app.playback.toMetadata
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class PlayerUiState(
+    val track: Track? = null,
+    val isPlaying: Boolean = false,
+    /** Extracting the stream, or the player is buffering. */
+    val loading: Boolean = false,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+    val error: String? = null,
+)
+
+/** Connects to [PlaybackService] via a MediaController and exposes its state to the UI. */
+class PlayerViewModel(app: Application) : AndroidViewModel(app) {
+    private val _state = MutableStateFlow(PlayerUiState())
+    val state: StateFlow<PlayerUiState> = _state.asStateFlow()
+
+    private var controller: MediaController? = null
+    private val connected = CompletableDeferred<MediaController>()
+    private var playJob: Job? = null
+    private var resolving = false
+
+    private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) = syncFromPlayer()
+        override fun onPlayerError(error: PlaybackException) {
+            _state.update { it.copy(error = "Playback failed. Try again.", loading = false) }
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
+            val c = MediaController.Builder(app, token).buildAsync().await()
+            controller = c
+            connected.complete(c)
+            c.addListener(listener)
+            syncFromPlayer()
+            // Restore the track if the service was already playing (e.g. app reopened)
+            c.currentMediaItem?.let { item -> _state.update { it.copy(track = item.toTrack()) } }
+            tickPosition()
+        }
+    }
+
+    fun play(track: Track) {
+        playJob?.cancel()
+        controller?.pause()
+        resolving = true
+        _state.update { PlayerUiState(track = track, loading = true) }
+        playJob = viewModelScope.launch {
+            try {
+                // A tap right after launch may arrive before the service connection is up
+                val c = connected.await()
+                val resolved = withContext(Dispatchers.IO) { MusicEngine.resolve(track.url) }
+                ResolvedCache.put(resolved)
+                c.setMediaItem(
+                    MediaItem.Builder()
+                        .setMediaId(track.url)
+                        .setMediaMetadata(resolved.track.toMetadata())
+                        .build()
+                )
+                c.prepare()
+                c.play()
+                _state.update { it.copy(track = resolved.track) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(loading = false, error = e.userMessage()) }
+            } finally {
+                resolving = false
+            }
+        }
+    }
+
+    fun togglePlayPause() {
+        val c = controller ?: return
+        when {
+            c.isPlaying -> c.pause()
+            c.playbackState == Player.STATE_ENDED -> { c.seekTo(0); c.play() }
+            c.playbackState == Player.STATE_IDLE && c.mediaItemCount > 0 -> { c.prepare(); c.play() }
+            else -> c.play()
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        controller?.seekTo(positionMs)
+        _state.update { it.copy(positionMs = positionMs) }
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val c = controller ?: return
+        seekTo((c.currentPosition + deltaMs).coerceIn(0, c.duration.coerceAtLeast(0)))
+    }
+
+    fun dismissError() = _state.update { it.copy(error = null) }
+
+    private fun syncFromPlayer() {
+        val c = controller ?: return
+        _state.update {
+            it.copy(
+                isPlaying = c.isPlaying,
+                loading = resolving || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING),
+                positionMs = c.currentPosition,
+                durationMs = c.duration.takeIf { d -> d > 0 } ?: it.track?.durationSec?.times(1000) ?: 0,
+            )
+        }
+    }
+
+    private suspend fun tickPosition() {
+        while (viewModelScope.isActive) {
+            if (controller?.isPlaying == true) syncFromPlayer()
+            delay(500)
+        }
+    }
+
+    override fun onCleared() {
+        controller?.removeListener(listener)
+        controller?.release()
+        controller = null
+    }
+}
+
+private fun MediaItem.toTrack() = Track(
+    url = mediaId,
+    title = mediaMetadata.title?.toString().orEmpty(),
+    artist = mediaMetadata.artist?.toString().orEmpty(),
+    durationSec = (mediaMetadata.durationMs ?: 0) / 1000,
+    thumbnailUrl = mediaMetadata.artworkUri?.toString(),
+)
