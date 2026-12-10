@@ -61,6 +61,30 @@ Unit-test pure logic where a bug would be costly or subtle (request rewriting, s
 formatting). Don't write tests that only exercise Android framework or library glue, and keep
 network-dependent tests out of the suite.
 
+## Commits
+
+Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
+
+```
+<type>(<optional scope>): <summary>
+
+<optional body: what and why, wrapped at 72 chars>
+
+<optional footer: BREAKING CHANGE: ..., Refs #123>
+```
+
+- **Types:** `feat` (user-visible feature), `fix` (bug fix), `perf`, `refactor` (no behaviour
+  change), `test`, `docs`, `style` (formatting only), `build` (Gradle, dependencies),
+  `ci`, `chore` (anything else, e.g. tooling).
+- **Scopes** (optional, match the architecture): `engine`, `potoken`, `playback`, `ui`,
+  `design`, `search`, `player`, `deps`, `icon`.
+- **Summary:** imperative mood, lowercase, no trailing period, ≤ 72 chars
+  (`fix(playback): resume after audio focus loss`, not `Fixed playback.`).
+- Breaking changes: `!` after the type/scope and a `BREAKING CHANGE:` footer.
+- One logical change per commit; build and unit tests must pass at every commit.
+- Dependency bumps: `build(deps): bump media3 to 1.12.0`.
+- Never commit build outputs, `local.properties`, keystores or secrets (see `.gitignore`).
+
 ## Licensing
 
 This project is **GPL-3.0** (`LICENSE`). Keep it that way.
