@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.vynify.app.ui.components.Artwork
@@ -49,6 +50,8 @@ fun NowPlayingScreen(
         modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(colors.nowPlayingTint, colors.background)))
+            // Overlays the search list: swallow touches so they don't reach the rows beneath.
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
             .systemBarsPadding()
             .padding(horizontal = spacing.xl),
     ) {
