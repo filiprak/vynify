@@ -45,8 +45,9 @@ Keep the build **warning-free** (no deprecated APIs).
   personal access token the user enters in Settings. Nothing is ever played from Discogs: its
   tracks are matched to YouTube (`TrackMatcher`). No other catalog APIs.
 - Features: search (Songs / Videos / Advanced), play a result, auto-play the next result
-  (infinite scroll pages are loaded as needed), loop the results. No user-built queue,
-  playlists, library, downloads, accounts.
+  (infinite scroll pages are loaded as needed), loop the results, favorite Discogs albums and
+  shuffle-play random tracks across them. No user-built queue, playlists, library of tracks,
+  downloads, accounts.
 - minSdk 29 (Android 10), target/compile SDK 37.
 
 ## Architecture
@@ -56,7 +57,8 @@ engine/      extractor facade (MusicEngine), DownloaderImpl, YoutubeDataSource, 
              PagedList (shared paged results), TrackMatcher, TrackSequence, discogs/
 playback/    PlaybackService (MediaSessionService + ExoPlayer), YoutubeMediaSourceFactory,
              ResolvedCache, PlaybackQueue
-settings/    SettingsStore (Discogs token, loop flag; SharedPreferences)
+settings/    SettingsStore (Discogs token, loop flag), FavoritesStore (favorite albums as JSON);
+             both in SharedPreferences
 ui/theme     design-system tokens          ui/components  reusable composables
 ui/screens   screens + AppRoot             ui/state       ViewModels
 ```

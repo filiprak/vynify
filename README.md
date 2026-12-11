@@ -1,4 +1,7 @@
-# Vynify
+<p align="center">
+  <img src="docs/icon.svg" width="128" height="128" alt="Vynify app icon">
+</p>
+<h1 align="center">Vynify</h1>
 
 A minimal Android music player: search **YouTube Music** or **YouTube** and play a track, with
 playback continuing in the background (notification, lock-screen and headset controls).
@@ -8,6 +11,7 @@ Playback continues through the search results, optionally in a loop.
   tracks are matched to YouTube Music (or a YouTube video) when played. It needs a free Discogs
   personal access token, entered in the app's Settings
   ([generate one here](https://www.discogs.com/settings/developers)).
+- **Favorites**: keep Discogs albums and shuffle-play random tracks across all of them.
 - Kotlin, Jetpack Compose, Media3 (ExoPlayer + MediaSession)
 - On-device YouTube extraction: no YouTube API keys, no accounts
 - Android 10+ (API 29)
