@@ -79,7 +79,8 @@ song → YouTube video; Discogs' community-linked videos are not used) → `Reso
 `PlaybackService` → `YoutubeMediaSourceFactory` builds a DASH source from a generated manifest
 (fallback: progressive). On each track transition the service resolves the next result and
 appends it to the player's playlist, so the next track starts without a gap. A playback error is
-retried (resume from the same position) for up to 5 s, then the track is skipped.
+retried (resume from the same position, re-resolving the stream now and then) for up to 30 s,
+then the track is skipped; while offline it waits for the connection instead (`RetryPolicy`).
 
 Discogs: 60 requests/min per IP, so the Advanced tab debounces typing longer, tracklists are
 fetched only when an album is opened or reached by auto-next, and they are cached.
