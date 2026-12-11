@@ -38,4 +38,10 @@ New builds install over the previous one; later you can update from the app itse
 
 Build: see `CLAUDE.md`. Design system: see `DESIGN.md`.
 
+## Credits
+
+YouTube search and stream extraction are powered by
+[NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) by
+[Team NewPipe](https://newpipe.net), licensed under GPL-3.0. Thank you!
+
 License: GPL-3.0.
