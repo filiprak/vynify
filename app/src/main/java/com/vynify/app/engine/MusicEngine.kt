@@ -16,9 +16,9 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.Page as ExtractorPage
 
 /** Where to search on YouTube: YouTube Music songs or regular YouTube videos. */
-enum class Source(val contentFilter: String) {
-    MUSIC(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS),
-    VIDEOS(YoutubeSearchQueryHandlerFactory.VIDEOS),
+enum class Source(val contentFilter: String, val match: MatchSource) {
+    MUSIC(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS, MatchSource.YOUTUBE_MUSIC),
+    VIDEOS(YoutubeSearchQueryHandlerFactory.VIDEOS, MatchSource.YOUTUBE),
 }
 
 /**
@@ -40,7 +40,7 @@ object MusicEngine {
                     SearchInfo.getMoreItems(youtube, handler, next).let { it.items to it.nextPage }
                 }
                 next = nextPage
-                Page(items.toTracks(), ExtractorPage.isValid(nextPage))
+                Page(items.toTracks(source), ExtractorPage.isValid(nextPage))
             }
         }
     }
@@ -48,7 +48,7 @@ object MusicEngine {
     /** First page of a YouTube search, as candidates for matching a catalog track. */
     private fun searchCandidates(query: String, source: Source): List<Candidate> {
         val handler = youtube.searchQHFactory.fromQuery(query, listOf(source.contentFilter), "")
-        return SearchInfo.getInfo(youtube, handler).relatedItems.toTracks().map {
+        return SearchInfo.getInfo(youtube, handler).relatedItems.toTracks(source).map {
             Candidate(it.id, it.title, it.artist, it.durationSec)
         }
     }
@@ -68,10 +68,10 @@ object MusicEngine {
             }
         }
         val query = TrackMatcher.searchQuery(track)
-        val match = Source.entries.firstNotNullOfOrNull { source ->
-            TrackMatcher.best(track, searchCandidates(query, source))
+        val (source, match) = Source.entries.firstNotNullOfOrNull { source ->
+            TrackMatcher.best(track, searchCandidates(query, source))?.let { source to it }
         } ?: throw NoMatchException(track)
-        return extract(track.copy(youtubeUrl = match.url), match.url)
+        return extract(track.copy(youtubeUrl = match.url, matchSource = source.match), match.url)
     }
 
     private fun extract(track: Track, url: String): ResolvedTrack {
@@ -81,6 +81,8 @@ object MusicEngine {
         // Keep the catalog's metadata (clean titles, album art); fill gaps from YouTube
         val resolvedTrack = track.copy(
             youtubeUrl = url,
+            matchSource = track.matchSource ?: MatchSource.YOUTUBE,
+            matchTitle = info.name,
             durationSec = info.duration.takeIf { it > 0 } ?: track.durationSec,
             thumbnailUrl = track.thumbnailUrl ?: info.thumbnails.bestUrl(),
         )
@@ -101,7 +103,7 @@ object MusicEngine {
         return original.maxByOrNull { it.averageBitrate }
     }
 
-    private fun List<InfoItem>.toTracks(): List<Track> = filterIsInstance<StreamInfoItem>().map { item ->
+    private fun List<InfoItem>.toTracks(source: Source): List<Track> = filterIsInstance<StreamInfoItem>().map { item ->
         Track(
             id = item.url,
             title = item.name,
@@ -110,6 +112,7 @@ object MusicEngine {
             thumbnailUrl = item.thumbnails.bestUrl(),
             origin = Origin.YOUTUBE,
             youtubeUrl = item.url,
+            matchSource = source.match,
         )
     }
 

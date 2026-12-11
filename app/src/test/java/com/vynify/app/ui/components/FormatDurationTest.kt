@@ -22,4 +22,13 @@ class FormatDurationTest {
     fun clampsNegativeToZero() {
         assertEquals("0:00", formatDuration(-5))
     }
+
+    @Test
+    fun formatsMatchLine() {
+        assertEquals("YouTube Music · Rhiannon (2004 Remaster)", formatMatch("YouTube Music", "Rhiannon (2004 Remaster)", "Rhiannon"))
+        // Same title as shown above it: only the source
+        assertEquals("YouTube", formatMatch("YouTube", " rhiannon ", "Rhiannon"))
+        assertEquals("YouTube", formatMatch("YouTube", null, "Rhiannon"))
+        assertEquals(null, formatMatch(null, "Anything", "Rhiannon"))
+    }
 }

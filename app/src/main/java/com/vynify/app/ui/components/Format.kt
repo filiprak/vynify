@@ -8,3 +8,13 @@ fun formatDuration(totalSeconds: Long): String {
     val sec = s % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
+
+/**
+ * "YouTube Music · Rhiannon (2004 Remaster)": where the playing audio was found and, when it differs
+ * from the shown title, what the media is called there. Null until the track is resolved.
+ */
+fun formatMatch(source: String?, matchTitle: String?, title: String): String? {
+    if (source == null) return null
+    val media = matchTitle?.trim()?.takeIf { it.isNotEmpty() && !it.equals(title.trim(), ignoreCase = true) }
+    return listOfNotNull(source, media).joinToString(" · ")
+}

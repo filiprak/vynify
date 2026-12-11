@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -41,6 +42,7 @@ import com.vynify.app.ui.components.Artwork
 import com.vynify.app.ui.components.IconAction
 import com.vynify.app.ui.components.PlayButtonLarge
 import com.vynify.app.ui.components.SeekBar
+import com.vynify.app.ui.components.formatMatch
 import com.vynify.app.ui.state.PlayerUiState
 import com.vynify.app.ui.theme.VynifyTheme
 
@@ -115,6 +117,15 @@ fun NowPlayingScreen(
         Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
             Text(track.title, style = VynifyTheme.type.headline, color = colors.textPrimary, maxLines = 1, modifier = Modifier.basicMarquee())
             Text(track.artist, style = VynifyTheme.type.body, color = colors.textSecondary, maxLines = 1)
+            formatMatch(track.matchSource?.label, track.matchTitle, track.title)?.let { match ->
+                Text(
+                    match,
+                    style = VynifyTheme.type.caption,
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Spacer(Modifier.height(spacing.lg))
         SeekBar(state.positionMs, state.durationMs, onSeek)

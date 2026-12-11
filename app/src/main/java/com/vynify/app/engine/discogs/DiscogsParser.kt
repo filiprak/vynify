@@ -5,6 +5,7 @@ import com.grack.nanojson.JsonObject
 import com.grack.nanojson.JsonParser
 import com.vynify.app.engine.Album
 import com.vynify.app.engine.Candidate
+import com.vynify.app.engine.MatchSource
 import com.vynify.app.engine.Origin
 import com.vynify.app.engine.Page
 import com.vynify.app.engine.Track
@@ -82,7 +83,7 @@ internal object DiscogsParser {
         return tracks.map { track ->
             val video = TrackMatcher.best(track, videos, requireArtist = false) ?: return@map track
             videos.remove(video)
-            track.copy(youtubeUrl = video.url)
+            track.copy(youtubeUrl = video.url, matchSource = MatchSource.DISCOGS_VIDEO)
         }
     }
 

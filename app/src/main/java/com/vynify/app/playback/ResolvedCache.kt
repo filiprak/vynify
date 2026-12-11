@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import com.vynify.app.engine.MatchSource
 import com.vynify.app.engine.Origin
 import com.vynify.app.engine.ResolvedTrack
 import com.vynify.app.engine.Track
@@ -33,6 +34,8 @@ fun ResolvedTrack.toMediaItem(): MediaItem = MediaItem.Builder()
 private const val EXTRA_ORIGIN = "vynify.origin"
 private const val EXTRA_YOUTUBE_URL = "vynify.youtubeUrl"
 private const val EXTRA_ALBUM_ID = "vynify.albumId"
+private const val EXTRA_MATCH_SOURCE = "vynify.matchSource"
+private const val EXTRA_MATCH_TITLE = "vynify.matchTitle"
 
 fun Track.toMetadata(): MediaMetadata = MediaMetadata.Builder()
     .setTitle(title)
@@ -47,6 +50,8 @@ fun Track.toMetadata(): MediaMetadata = MediaMetadata.Builder()
             putString(EXTRA_ORIGIN, origin.name)
             putString(EXTRA_YOUTUBE_URL, youtubeUrl)
             putString(EXTRA_ALBUM_ID, albumId)
+            putString(EXTRA_MATCH_SOURCE, matchSource?.name)
+            putString(EXTRA_MATCH_TITLE, matchTitle)
         }
     )
     .build()
@@ -66,5 +71,8 @@ fun MediaItem.toTrack(): Track {
         youtubeUrl = extras?.getString(EXTRA_YOUTUBE_URL) ?: mediaId.takeIf { origin == Origin.YOUTUBE },
         album = mediaMetadata.albumTitle?.toString(),
         albumId = extras?.getString(EXTRA_ALBUM_ID),
+        matchSource = extras?.getString(EXTRA_MATCH_SOURCE)
+            ?.let { runCatching { MatchSource.valueOf(it) }.getOrNull() },
+        matchTitle = extras?.getString(EXTRA_MATCH_TITLE),
     )
 }
