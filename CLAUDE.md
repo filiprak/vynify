@@ -1,7 +1,7 @@
 # Vynify: rules for working in this repo
 
-Minimal Android music player: search YouTube Music / YouTube and play **one track** in the
-background. Kotlin + Jetpack Compose + Media3.
+Minimal Android music player: search YouTube Music / YouTube (or browse Discogs) and play in the
+background, continuing through the search results. Kotlin + Jetpack Compose + Media3.
 
 ## Build & test
 
@@ -40,22 +40,36 @@ Keep the build **warning-free** (no deprecated APIs).
 
 ## Scope (do not expand without the user asking)
 
-- Providers: **YouTube and YouTube Music only** (`ServiceList.YouTube`). No other services.
-- Features: search + play a single track. No queue, playlists, library, downloads, accounts.
+- Playback: **YouTube and YouTube Music only** (`ServiceList.YouTube`). No other stream sources.
+- Catalog: **Discogs** for the Advanced tab only (genre / year search, album tracklists), using a
+  personal access token the user enters in Settings. Nothing is ever played from Discogs: its
+  tracks are matched to YouTube (`TrackMatcher`). No other catalog APIs.
+- Features: search (Songs / Videos / Advanced), play a result, auto-play the next result
+  (infinite scroll pages are loaded as needed), loop the results. No user-built queue,
+  playlists, library, downloads, accounts.
 - minSdk 29 (Android 10), target/compile SDK 37.
 
 ## Architecture
 
 ```
-engine/      extractor facade (MusicEngine), DownloaderImpl, YoutubeDataSource, potoken/
-playback/    PlaybackService (MediaSessionService + ExoPlayer), YoutubeMediaSourceFactory, ResolvedCache
+engine/      extractor facade (MusicEngine), DownloaderImpl, YoutubeDataSource, potoken/,
+             PagedList (shared paged results), TrackMatcher, TrackSequence, discogs/
+playback/    PlaybackService (MediaSessionService + ExoPlayer), YoutubeMediaSourceFactory,
+             ResolvedCache, PlaybackQueue
+settings/    SettingsStore (Discogs token, loop flag; SharedPreferences)
 ui/theme     design-system tokens          ui/components  reusable composables
 ui/screens   screens + AppRoot             ui/state       ViewModels
 ```
 
-Play flow: `PlayerViewModel.play()` resolves the stream (IO) → `ResolvedCache` → `MediaController`
-→ `PlaybackService` → `YoutubeMediaSourceFactory` builds a DASH source from a generated
-manifest (fallback: progressive).
+Play flow: `PlayerViewModel.play()` sets `PlaybackQueue` (a `TrackSequence` over the search
+results) and resolves the stream (IO; Discogs tracks are matched to YouTube first: album-linked
+video → YouTube Music song → YouTube video) → `ResolvedCache` → `MediaController` →
+`PlaybackService` → `YoutubeMediaSourceFactory` builds a DASH source from a generated manifest
+(fallback: progressive). On each track transition the service resolves the next result and
+appends it to the player's playlist, so the next track starts without a gap.
+
+Discogs: 60 requests/min per IP, so the Advanced tab debounces typing longer, tracklists are
+fetched only when an album is opened or reached by auto-next, and they are cached.
 
 ## Engine rules
 
@@ -78,7 +92,7 @@ Read `DESIGN.md`. In short:
 ## Tests
 
 Unit-test pure logic where a bug would be costly or subtle (request rewriting, stream selection,
-formatting). Don't write tests that only exercise Android framework or library glue, and keep
+formatting, YouTube matching, Discogs parsing, play-next order). Don't write tests that only exercise Android framework or library glue, and keep
 network-dependent tests out of the suite.
 
 ## Commits
@@ -96,8 +110,8 @@ Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
 - **Types:** `feat` (user-visible feature), `fix` (bug fix), `perf`, `refactor` (no behaviour
   change), `test`, `docs`, `style` (formatting only), `build` (Gradle, dependencies),
   `ci`, `chore` (anything else, e.g. tooling).
-- **Scopes** (optional, match the architecture): `engine`, `potoken`, `playback`, `ui`,
-  `design`, `search`, `player`, `deps`, `icon`.
+- **Scopes** (optional, match the architecture): `engine`, `potoken`, `discogs`, `playback`,
+  `ui`, `design`, `search`, `player`, `settings`, `deps`, `icon`.
 - **Summary:** imperative mood, lowercase, no trailing period, ≤ 72 chars
   (`fix(playback): resume after audio focus loss`, not `Fixed playback.`).
 - Breaking changes: `!` after the type/scope and a `BREAKING CHANGE:` footer.

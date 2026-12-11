@@ -66,7 +66,7 @@ Raw palette values sit in `Palette` (internal); never use them from UI code.
 `artworkSmall 4dp · artworkLarge 8dp · card 8dp · input 6dp · pill · circle`
 
 ### Sizes (`VynifyTheme.sizes`)
-`rowArtwork 52 · miniPlayerArtwork 40 · miniPlayerHeight 60 · icon 24 · iconLarge 32 · touchTarget 48 · playButtonLarge 68 · searchFieldHeight 48 · chipHeight 32 · progressThin 2`
+`rowArtwork 52 · miniPlayerArtwork 40 · miniPlayerHeight 60 · iconSmall 20 · icon 24 · iconLarge 32 · touchTarget 48 · playButtonLarge 68 · searchFieldHeight 48 · chipHeight 32 · progressThin 2 · progressStroke 2 · albumArtwork 160 · dismissDrag 120` (how far Now Playing is dragged down before it closes)
 
 ## Components (`ui/components`)
 
@@ -77,9 +77,14 @@ Raw palette values sit in `Palette` (internal); never use them from UI code.
 | `SearchField` | Light rounded search input (`TextFieldState`) |
 | `Chip` | Pill filter chip, accent when selected |
 | `PlayButtonLarge` | White disc play/pause with loading spinner |
-| `IconAction` | 48dp flat icon button |
+| `IconAction` | 48dp flat icon button; `selected` tints it accent (loop toggle) |
+| `PillButton` | Rounded text button: primary white fill, or outlined |
+| `SecretField` | Light rounded input for a token, hidden with a show/hide toggle |
+| `YearRangeSlider` | "Years" label + two-thumb range slider; full range = "Any year" |
+| `TopBar` | Back arrow + title for screens opened over the search list |
+| `ListFooter` / `LoadMoreEffect` | Infinite scroll: spinner or retry row, and the near-end trigger |
 | `SeekBar` | Thin seek bar + elapsed/total time |
-| `EmptyState` | Vinyl mark + title + message (idle / empty / error) |
+| `EmptyState` | Vinyl mark + title + message + optional action (idle / empty / error) |
 | `formatDuration` | `m:ss` / `h:mm:ss` |
 
 ## Principles

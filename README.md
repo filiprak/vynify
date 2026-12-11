@@ -2,9 +2,14 @@
 
 A minimal Android music player: search **YouTube Music** or **YouTube** and play a track, with
 playback continuing in the background (notification, lock-screen and headset controls).
+Playback continues through the search results, optionally in a loop.
 
+- **Advanced search** browses the [Discogs](https://www.discogs.com) catalog by genre and year;
+  tracks are matched to YouTube Music (or a YouTube video) when played. It needs a free Discogs
+  personal access token, entered in the app's Settings
+  ([generate one here](https://www.discogs.com/settings/developers)).
 - Kotlin, Jetpack Compose, Media3 (ExoPlayer + MediaSession)
-- On-device YouTube extraction: no API keys, no accounts
+- On-device YouTube extraction: no YouTube API keys, no accounts
 - Android 10+ (API 29)
 
 ## Download
