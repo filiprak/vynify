@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -57,7 +58,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = syncFromPlayer()
         override fun onPlayerError(error: PlaybackException) {
-            _state.update { it.copy(error = "Playback failed. Try again.", loading = false) }
+            _state.update { it.copy(error = "Playback failed. Retrying…", loading = false) }
         }
     }
 
@@ -78,12 +79,28 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Plays [track]; when it ends, playback continues through [sequence] (the search results). */
+    /**
+     * Plays [track]; when it ends, playback continues through [sequence] (the search results).
+     * Tapping the track that is already playing (or loading) changes nothing.
+     */
     fun play(track: Track, sequence: TrackSequence?) {
+        if (isCurrent(track)) return
+        PlaybackQueue.start(sequence)
+        startPlayback(track)
+    }
+
+    private fun isCurrent(track: Track): Boolean {
+        if (track.id != _state.value.track?.id) return false
+        if (resolving) return true
+        val c = controller ?: return false
+        return c.currentMediaItem?.mediaId == track.id &&
+            c.playerError == null && c.playbackState != Player.STATE_ENDED
+    }
+
+    private fun startPlayback(track: Track) {
         playJob?.cancel()
         controller?.pause()
         resolving = true
-        PlaybackQueue.start(sequence)
         _state.update { PlayerUiState(track = track, loading = true, loop = it.loop) }
         playJob = viewModelScope.launch {
             try {
@@ -105,7 +122,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = e.userMessage()) }
             } finally {
-                resolving = false
+                // A newer tap may have taken over while this one was being cancelled
+                if (playJob === coroutineContext.job) resolving = false
             }
         }
     }
@@ -118,6 +136,49 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             c.playbackState == Player.STATE_IDLE && c.mediaItemCount > 0 -> { c.prepare(); c.play() }
             else -> c.play()
         }
+    }
+
+    /** Next result: the one already queued by the service, else resolved now. */
+    fun skipNext() {
+        val c = controller ?: return
+        if (!resolving && c.hasNextMediaItem()) {
+            c.seekToNextMediaItem()
+            c.resume()
+            return
+        }
+        val current = _state.value.track ?: return
+        playJob?.cancel()
+        resolving = true
+        _state.update { it.copy(loading = true, error = null) }
+        playJob = viewModelScope.launch {
+            val next = try {
+                PlaybackQueue.next(current)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (next != null) {
+                playJob = null // this job is done; don't let startPlayback cancel it
+                startPlayback(next)
+            } else {
+                resolving = false
+                _state.update { it.copy(loading = false) }
+            }
+        }
+    }
+
+    /** Back to the start of the track, or to the previous one when near its start. */
+    fun skipPrevious() {
+        val c = controller ?: return
+        if (resolving) return
+        c.seekToPrevious()
+        c.resume()
+    }
+
+    private fun MediaController.resume() {
+        if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) prepare()
+        play()
     }
 
     fun seekTo(positionMs: Long) {
@@ -140,7 +201,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 // Follows auto-next; while a tapped track resolves, keep showing that one
                 track = if (resolving) it.track else c.currentMediaItem?.toTrack() ?: it.track,
-                error = if (!resolving && c.currentMediaItem?.mediaId != it.track?.id) null else it.error,
+                // Cleared by moving to another track, or once a retried track plays again
+                error = if (!resolving && (c.isPlaying || c.currentMediaItem?.mediaId != it.track?.id)) null else it.error,
                 isPlaying = c.isPlaying,
                 loading = resolving || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING),
                 positionMs = c.currentPosition,

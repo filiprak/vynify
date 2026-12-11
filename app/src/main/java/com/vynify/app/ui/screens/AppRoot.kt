@@ -197,6 +197,8 @@ fun AppRoot(
                 onPlayPause = playerViewModel::togglePlayPause,
                 onSeek = playerViewModel::seekTo,
                 onSeekBy = playerViewModel::seekBy,
+                onNext = playerViewModel::skipNext,
+                onPrevious = playerViewModel::skipPrevious,
                 onToggleLoop = playerViewModel::toggleLoop,
                 onAddToPlaylist = { player.track?.let(addOne) },
             )

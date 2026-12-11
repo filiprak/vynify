@@ -23,6 +23,8 @@ import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,6 +56,8 @@ fun NowPlayingScreen(
     onPlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
     onToggleLoop: () -> Unit,
     onAddToPlaylist: () -> Unit,
     modifier: Modifier = Modifier,
@@ -142,9 +146,11 @@ fun NowPlayingScreen(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconAction(Icons.Rounded.SkipPrevious, "Previous track", onPrevious, size = VynifyTheme.sizes.iconLarge)
             IconAction(Icons.Rounded.Replay10, "Back 10 seconds", { onSeekBy(-10_000) }, size = VynifyTheme.sizes.iconLarge)
             PlayButtonLarge(state.isPlaying, state.loading, onPlayPause)
             IconAction(Icons.Rounded.Forward10, "Forward 10 seconds", { onSeekBy(10_000) }, size = VynifyTheme.sizes.iconLarge)
+            IconAction(Icons.Rounded.SkipNext, "Next track", onNext, size = VynifyTheme.sizes.iconLarge)
         }
         Spacer(Modifier.height(spacing.xxl))
     }
