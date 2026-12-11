@@ -11,9 +11,13 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.vynify.app.engine.MusicEngine
 import com.vynify.app.engine.Track
+import com.vynify.app.engine.TrackSequence
+import com.vynify.app.playback.PlaybackQueue
 import com.vynify.app.playback.PlaybackService
 import com.vynify.app.playback.ResolvedCache
 import com.vynify.app.playback.toMetadata
+import com.vynify.app.playback.toTrack
+import com.vynify.app.settings.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
@@ -36,6 +40,8 @@ data class PlayerUiState(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val error: String? = null,
+    /** Start over from the first search result after the last one. */
+    val loop: Boolean = false,
 )
 
 /** Connects to [PlaybackService] via a MediaController and exposes its state to the UI. */
@@ -67,22 +73,27 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             c.currentMediaItem?.let { item -> _state.update { it.copy(track = item.toTrack()) } }
             tickPosition()
         }
+        viewModelScope.launch {
+            SettingsStore.loop.collect { loop -> _state.update { it.copy(loop = loop) } }
+        }
     }
 
-    fun play(track: Track) {
+    /** Plays [track]; when it ends, playback continues through [sequence] (the search results). */
+    fun play(track: Track, sequence: TrackSequence?) {
         playJob?.cancel()
         controller?.pause()
         resolving = true
-        _state.update { PlayerUiState(track = track, loading = true) }
+        PlaybackQueue.start(sequence)
+        _state.update { PlayerUiState(track = track, loading = true, loop = it.loop) }
         playJob = viewModelScope.launch {
             try {
                 // A tap right after launch may arrive before the service connection is up
                 val c = connected.await()
-                val resolved = withContext(Dispatchers.IO) { MusicEngine.resolve(track.url) }
+                val resolved = withContext(Dispatchers.IO) { MusicEngine.resolve(track) }
                 ResolvedCache.put(resolved)
                 c.setMediaItem(
                     MediaItem.Builder()
-                        .setMediaId(track.url)
+                        .setMediaId(track.id)
                         .setMediaMetadata(resolved.track.toMetadata())
                         .build()
                 )
@@ -121,10 +132,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissError() = _state.update { it.copy(error = null) }
 
+    fun toggleLoop() = SettingsStore.setLoop(!SettingsStore.loop.value)
+
     private fun syncFromPlayer() {
         val c = controller ?: return
         _state.update {
             it.copy(
+                // Follows auto-next; while a tapped track resolves, keep showing that one
+                track = if (resolving) it.track else c.currentMediaItem?.toTrack() ?: it.track,
+                error = if (!resolving && c.currentMediaItem?.mediaId != it.track?.id) null else it.error,
                 isPlaying = c.isPlaying,
                 loading = resolving || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING),
                 positionMs = c.currentPosition,
@@ -146,11 +162,3 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         controller = null
     }
 }
-
-private fun MediaItem.toTrack() = Track(
-    url = mediaId,
-    title = mediaMetadata.title?.toString().orEmpty(),
-    artist = mediaMetadata.artist?.toString().orEmpty(),
-    durationSec = (mediaMetadata.durationMs ?: 0) / 1000,
-    thumbnailUrl = mediaMetadata.artworkUri?.toString(),
-)

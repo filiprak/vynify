@@ -8,6 +8,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.vynify.app.engine.DownloaderImpl
 import com.vynify.app.engine.potoken.PoTokenProviderImpl
+import com.vynify.app.settings.SettingsStore
 import java.util.Locale
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.localization.ContentCountry
@@ -19,6 +20,7 @@ class VynifyApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        SettingsStore.init(this)
 
         val locale = Locale.getDefault()
         val downloader = DownloaderImpl.init()

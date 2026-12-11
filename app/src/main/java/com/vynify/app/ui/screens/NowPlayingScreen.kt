@@ -1,7 +1,11 @@
 package com.vynify.app.ui.screens
 
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,22 +14,29 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import com.vynify.app.ui.components.Artwork
 import com.vynify.app.ui.components.IconAction
 import com.vynify.app.ui.components.PlayButtonLarge
@@ -40,18 +51,35 @@ fun NowPlayingScreen(
     onPlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
+    onToggleLoop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val track = state.track ?: return
     val colors = VynifyTheme.colors
     val spacing = VynifyTheme.spacing
 
+    // Swipe down to close: the screen follows the finger, revealing the list beneath
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val dismissPx = with(LocalDensity.current) { VynifyTheme.sizes.dismissDrag.toPx() }
+    val dragState = rememberDraggableState { delta -> dragY = (dragY + delta).coerceAtLeast(0f) }
+
     Column(
         modifier
             .fillMaxSize()
+            .offset { IntOffset(0, dragY.roundToInt()) }
+            .draggable(
+                state = dragState,
+                orientation = Orientation.Vertical,
+                onDragStopped = { velocity ->
+                    if (dragY > dismissPx || velocity > dismissPx * FLING_FACTOR) {
+                        onCollapse()
+                    } else {
+                        animate(dragY, 0f) { value, _ -> dragY = value }
+                    }
+                },
+            )
             .background(Brush.verticalGradient(listOf(colors.nowPlayingTint, colors.background)))
-            // Overlays the search list: swallow touches so they don't reach the rows beneath.
-            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+            .swallowTouches()
             .systemBarsPadding()
             .padding(horizontal = spacing.xl),
     ) {
@@ -64,7 +92,12 @@ fun NowPlayingScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(VynifyTheme.sizes.touchTarget))
+            IconAction(
+                Icons.Rounded.Repeat,
+                if (state.loop) "Loop results: on" else "Loop results: off",
+                onToggleLoop,
+                selected = state.loop,
+            )
         }
 
         Spacer(Modifier.weight(1f))
@@ -102,3 +135,6 @@ fun NowPlayingScreen(
         Spacer(Modifier.height(spacing.xxl))
     }
 }
+
+/** A downward fling faster than this many dismiss distances per second closes the screen. */
+private const val FLING_FACTOR = 6

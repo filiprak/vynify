@@ -44,7 +44,7 @@ fun PlayButtonLarge(isPlaying: Boolean, loading: Boolean, onClick: () -> Unit, m
     }
 }
 
-/** Flat icon action (mini player play/pause, skip, close). */
+/** Flat icon action (mini player play/pause, skip, close, loop toggle). */
 @Composable
 fun IconAction(
     icon: ImageVector,
@@ -53,12 +53,18 @@ fun IconAction(
     modifier: Modifier = Modifier,
     size: Dp = VynifyTheme.sizes.icon,
     enabled: Boolean = true,
+    /** Toggle that is on (e.g. loop): drawn in the accent color. */
+    selected: Boolean = false,
 ) {
     IconButton(onClick = onClick, enabled = enabled, modifier = modifier.size(VynifyTheme.sizes.touchTarget)) {
         Icon(
             icon,
             contentDescription = contentDescription,
-            tint = if (enabled) VynifyTheme.colors.textPrimary else VynifyTheme.colors.textTertiary,
+            tint = when {
+                !enabled -> VynifyTheme.colors.textTertiary
+                selected -> VynifyTheme.colors.accent
+                else -> VynifyTheme.colors.textPrimary
+            },
             modifier = Modifier.size(size),
         )
     }

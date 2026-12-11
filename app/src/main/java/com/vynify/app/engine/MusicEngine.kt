@@ -3,34 +3,23 @@ package com.vynify.app.engine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.Image
+import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.Page as ExtractorPage
 
-/** Where to search: YouTube Music songs or regular YouTube videos. */
-enum class Source(val label: String, val contentFilter: String) {
-    MUSIC("Songs", YoutubeSearchQueryHandlerFactory.MUSIC_SONGS),
-    VIDEOS("Videos", YoutubeSearchQueryHandlerFactory.VIDEOS),
+/** Where to search on YouTube: YouTube Music songs or regular YouTube videos. */
+enum class Source(val contentFilter: String) {
+    MUSIC(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS),
+    VIDEOS(YoutubeSearchQueryHandlerFactory.VIDEOS),
 }
-
-data class Track(
-    val url: String,
-    val title: String,
-    val artist: String,
-    val durationSec: Long,
-    val thumbnailUrl: String?,
-)
-
-/** A track whose playable audio stream has been extracted. */
-data class ResolvedTrack(
-    val track: Track,
-    val info: StreamInfo,
-    val audio: AudioStream,
-)
 
 /**
  * Thin facade over the extractor library, restricted to the YouTube service (which covers both
@@ -39,34 +28,63 @@ data class ResolvedTrack(
 object MusicEngine {
     private val youtube get() = ServiceList.YouTube
 
-    suspend fun search(query: String, source: Source): List<Track> = withContext(Dispatchers.IO) {
+    /** Paged YouTube search; each [PagedList.loadMore] fetches the extractor's next page. */
+    fun searchPaged(query: String, source: Source): PagedList<Track> {
         val handler = youtube.searchQHFactory.fromQuery(query, listOf(source.contentFilter), "")
-        SearchInfo.getInfo(youtube, handler).relatedItems
-            .filterIsInstance<StreamInfoItem>()
-            .map { item ->
-                Track(
-                    url = item.url,
-                    title = item.name,
-                    artist = item.uploaderName.orEmpty().removeSuffix(" - Topic"),
-                    durationSec = item.duration,
-                    thumbnailUrl = item.thumbnails.bestUrl(),
-                )
+        var next: ExtractorPage? = null
+        return PagedList(key = Track::id) { page ->
+            withContext(Dispatchers.IO) {
+                val (items, nextPage) = if (page == 1) {
+                    SearchInfo.getInfo(youtube, handler).let { it.relatedItems to it.nextPage }
+                } else {
+                    SearchInfo.getMoreItems(youtube, handler, next).let { it.items to it.nextPage }
+                }
+                next = nextPage
+                Page(items.toTracks(), ExtractorPage.isValid(nextPage))
             }
+        }
     }
 
-    /** Blocking; call off the main thread. */
-    fun resolve(url: String): ResolvedTrack {
+    /** First page of a YouTube search, as candidates for matching a catalog track. */
+    private fun searchCandidates(query: String, source: Source): List<Candidate> {
+        val handler = youtube.searchQHFactory.fromQuery(query, listOf(source.contentFilter), "")
+        return SearchInfo.getInfo(youtube, handler).relatedItems.toTracks().map {
+            Candidate(it.id, it.title, it.artist, it.durationSec)
+        }
+    }
+
+    /**
+     * Finds the track's audio stream. Blocking; call off the main thread. Discogs tracks are
+     * matched to a YouTube Music song first, then to a YouTube video; a video the Discogs
+     * community linked to the album is tried before searching.
+     */
+    fun resolve(track: Track): ResolvedTrack {
+        track.youtubeUrl?.let { url ->
+            try {
+                return extract(track, url)
+            } catch (e: Exception) {
+                // A linked video may be gone; catalog tracks can still be searched for
+                if (track.origin == Origin.YOUTUBE) throw e
+            }
+        }
+        val query = TrackMatcher.searchQuery(track)
+        val match = Source.entries.firstNotNullOfOrNull { source ->
+            TrackMatcher.best(track, searchCandidates(query, source))
+        } ?: throw NoMatchException(track)
+        return extract(track.copy(youtubeUrl = match.url), match.url)
+    }
+
+    private fun extract(track: Track, url: String): ResolvedTrack {
         val info = StreamInfo.getInfo(youtube, url)
         val audio = pickAudioStream(info.audioStreams)
-            ?: throw IllegalStateException("No playable audio stream for ${info.name}")
-        val track = Track(
-            url = url,
-            title = info.name,
-            artist = info.uploaderName.orEmpty().removeSuffix(" - Topic"),
-            durationSec = info.duration,
-            thumbnailUrl = info.thumbnails.bestUrl(),
+            ?: throw ContentNotAvailableException("No playable audio stream for ${info.name}")
+        // Keep the catalog's metadata (clean titles, album art); fill gaps from YouTube
+        val resolvedTrack = track.copy(
+            youtubeUrl = url,
+            durationSec = info.duration.takeIf { it > 0 } ?: track.durationSec,
+            thumbnailUrl = track.thumbnailUrl ?: info.thumbnails.bestUrl(),
         )
-        return ResolvedTrack(track, info, audio)
+        return ResolvedTrack(resolvedTrack, info, audio)
     }
 
     /**
@@ -78,10 +96,21 @@ object MusicEngine {
             it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP || it.deliveryMethod == DeliveryMethod.DASH
         }.ifEmpty { streams }
         val original = playable.filter {
-            it.audioTrackType == null ||
-                it.audioTrackType == org.schabi.newpipe.extractor.stream.AudioTrackType.ORIGINAL
+            it.audioTrackType == null || it.audioTrackType == AudioTrackType.ORIGINAL
         }.ifEmpty { playable }
         return original.maxByOrNull { it.averageBitrate }
+    }
+
+    private fun List<InfoItem>.toTracks(): List<Track> = filterIsInstance<StreamInfoItem>().map { item ->
+        Track(
+            id = item.url,
+            title = item.name,
+            artist = item.uploaderName.orEmpty().removeSuffix(" - Topic"),
+            durationSec = item.duration,
+            thumbnailUrl = item.thumbnails.bestUrl(),
+            origin = Origin.YOUTUBE,
+            youtubeUrl = item.url,
+        )
     }
 
     private fun List<Image>.bestUrl(): String? = maxByOrNull { it.height * it.width }?.url

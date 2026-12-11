@@ -47,4 +47,8 @@ data class VynifySizes(
     val searchFieldHeight: Dp = 48.dp,
     val chipHeight: Dp = 32.dp,
     val progressThin: Dp = 2.dp,
+    val progressStroke: Dp = 2.dp,
+    val albumArtwork: Dp = 160.dp,
+    /** How far Now Playing must be dragged down before it closes. */
+    val dismissDrag: Dp = 120.dp,
 )

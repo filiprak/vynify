@@ -1,7 +1,6 @@
 package com.vynify.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,97 +9,139 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import com.vynify.app.engine.Source
+import com.vynify.app.engine.Album
 import com.vynify.app.engine.Track
+import com.vynify.app.engine.discogs.DiscogsApi
 import com.vynify.app.ui.components.Chip
 import com.vynify.app.ui.components.EmptyState
+import com.vynify.app.ui.components.IconAction
+import com.vynify.app.ui.components.ListFooter
+import com.vynify.app.ui.components.LoadMoreEffect
 import com.vynify.app.ui.components.SearchField
 import com.vynify.app.ui.components.TrackRow
+import com.vynify.app.ui.components.YearRangeSlider
+import com.vynify.app.ui.state.AdvancedFilters
+import com.vynify.app.ui.state.SearchTab
 import com.vynify.app.ui.state.SearchUiState
 import com.vynify.app.ui.theme.VynifyTheme
+
+/** Callbacks of the search screen, grouped to keep the signature readable. */
+data class SearchActions(
+    val onSubmit: () -> Unit,
+    val onRetry: () -> Unit,
+    val onTabChange: (SearchTab) -> Unit,
+    val onGenreChange: (String?) -> Unit,
+    val onYearsChange: (Int, Int) -> Unit,
+    val onYearsChosen: () -> Unit,
+    val onLoadMore: () -> Unit,
+    val onRetryLoadMore: () -> Unit,
+    val onTrackClick: (Track) -> Unit,
+    val onAlbumClick: (Album) -> Unit,
+    val onOpenSettings: () -> Unit,
+)
 
 @Composable
 fun SearchScreen(
     state: SearchUiState,
     query: TextFieldState,
-    currentTrackUrl: String?,
-    onSubmit: () -> Unit,
-    onSourceChange: (Source) -> Unit,
-    onTrackClick: (Track) -> Unit,
+    currentTrack: Track?,
+    actions: SearchActions,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
     val spacing = VynifyTheme.spacing
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
+    val advanced = state.tab == SearchTab.ADVANCED
 
     Column(modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding())) {
-        Text(
-            "Search",
-            style = VynifyTheme.type.display,
-            color = VynifyTheme.colors.textPrimary,
-            modifier = Modifier.padding(horizontal = spacing.screen, vertical = spacing.lg),
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(start = spacing.screen, end = spacing.xs, top = spacing.lg, bottom = spacing.lg),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Search",
+                style = VynifyTheme.type.display,
+                color = VynifyTheme.colors.textPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            IconAction(Icons.Rounded.Settings, "Settings", actions.onOpenSettings)
+        }
         SearchField(
             state = query,
             onSearch = {
                 keyboard?.hide()
-                onSubmit()
+                actions.onSubmit()
             },
+            placeholder = if (advanced) "Artist, album or keyword" else "What do you want to play?",
             modifier = Modifier.padding(horizontal = spacing.screen),
         )
         Row(
             Modifier.padding(horizontal = spacing.screen, vertical = spacing.md),
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
-            Source.entries.forEach { source ->
-                Chip(source.label, selected = state.source == source, onClick = { onSourceChange(source) })
+            SearchTab.entries.forEach { tab ->
+                Chip(tab.label, selected = state.tab == tab, onClick = { actions.onTabChange(tab) })
             }
+        }
+        if (advanced && state.hasDiscogsToken) {
+            AdvancedFiltersPanel(state.filters, actions)
         }
 
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when {
-                state.error != null && state.results.isEmpty() ->
-                    EmptyState("Couldn't search", state.error, Modifier.align(Alignment.Center), isError = true)
-                state.searchedQuery == null && !state.loading ->
+                advanced && !state.hasDiscogsToken ->
                     EmptyState(
-                        "Play what you love",
-                        "Search songs from YouTube Music or any video from YouTube.",
+                        "Connect Discogs",
+                        "Advanced search uses the Discogs catalog. Add your personal access token in Settings.",
                         Modifier.align(Alignment.Center),
+                        actionLabel = "Open settings",
+                        onAction = actions.onOpenSettings,
                     )
-                !state.loading && state.results.isEmpty() ->
+                state.error != null && state.isEmpty ->
                     EmptyState(
-                        "No results for “${state.searchedQuery}”",
-                        "Check the spelling or try other words.",
+                        "Couldn't search",
+                        state.error,
                         Modifier.align(Alignment.Center),
+                        isError = true,
+                        actionLabel = "Try again",
+                        onAction = actions.onRetry,
                     )
-                else -> LazyColumn(
-                    contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + spacing.sm),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(state.results, key = { it.url }) { track ->
-                        val kind = if (state.source == Source.MUSIC) "Song" else "Video"
-                        TrackRow(
-                            title = track.title,
-                            subtitle = listOf(kind, track.artist).filter { it.isNotBlank() }.joinToString(" • "),
-                            durationSec = track.durationSec,
-                            artworkUrl = track.thumbnailUrl,
-                            isCurrent = track.url == currentTrackUrl,
-                            onClick = {
-                                focus.clearFocus()
-                                onTrackClick(track)
-                            },
+                state.searchedLabel == null && !state.loading ->
+                    if (advanced) {
+                        EmptyState(
+                            "Dig through the crates",
+                            "Pick a genre or a range of years, or type an artist or album.",
+                            Modifier.align(Alignment.Center),
+                        )
+                    } else {
+                        EmptyState(
+                            "Play what you love",
+                            "Search songs from YouTube Music or any video from YouTube.",
+                            Modifier.align(Alignment.Center),
                         )
                     }
-                }
+                !state.loading && state.isEmpty ->
+                    EmptyState(
+                        "No results for ${state.searchedLabel}",
+                        if (advanced) "Try fewer filters or other words." else "Check the spelling or try other words.",
+                        Modifier.align(Alignment.Center),
+                    )
+                else -> ResultList(state, currentTrack, actions, contentPadding, onRowClick = { focus.clearFocus() })
             }
             if (state.loading) {
                 LinearProgressIndicator(
@@ -108,6 +149,88 @@ fun SearchScreen(
                     trackColor = VynifyTheme.colors.background,
                     modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdvancedFiltersPanel(filters: AdvancedFilters, actions: SearchActions) {
+    val spacing = VynifyTheme.spacing
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = spacing.screen),
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        item {
+            Chip("Any genre", selected = filters.genre == null, onClick = { actions.onGenreChange(null) })
+        }
+        items(DiscogsApi.GENRES) { genre ->
+            Chip(genre, selected = filters.genre == genre, onClick = { actions.onGenreChange(genre) })
+        }
+    }
+    YearRangeSlider(
+        from = filters.fromYear,
+        to = filters.toYear,
+        min = AdvancedFilters.MIN_YEAR,
+        max = AdvancedFilters.MAX_YEAR,
+        onChange = actions.onYearsChange,
+        onChosen = actions.onYearsChosen,
+        modifier = Modifier.padding(start = spacing.screen, end = spacing.screen, top = spacing.md),
+    )
+}
+
+@Composable
+private fun ResultList(
+    state: SearchUiState,
+    currentTrack: Track?,
+    actions: SearchActions,
+    contentPadding: PaddingValues,
+    onRowClick: () -> Unit,
+) {
+    val listState = rememberLazyListState()
+    // A new search starts at the top
+    LaunchedEffect(state.searchedLabel, state.tab) { listState.scrollToItem(0) }
+    LoadMoreEffect(listState, onLoadMore = actions.onLoadMore)
+
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + VynifyTheme.spacing.sm),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        if (state.tab == SearchTab.ADVANCED) {
+            items(state.albums, key = { it.id }) { album ->
+                TrackRow(
+                    title = album.title,
+                    subtitle = listOfNotNull("Album", album.artist.ifBlank { null }, album.year?.toString())
+                        .joinToString(" • "),
+                    durationSec = 0,
+                    artworkUrl = album.thumbnailUrl ?: album.coverUrl,
+                    isCurrent = album.id == currentTrack?.albumId,
+                    onClick = {
+                        onRowClick()
+                        actions.onAlbumClick(album)
+                    },
+                )
+            }
+        } else {
+            val kind = if (state.tab == SearchTab.SONGS) "Song" else "Video"
+            items(state.tracks, key = { it.id }) { track ->
+                TrackRow(
+                    title = track.title,
+                    subtitle = listOf(kind, track.artist).filter { it.isNotBlank() }.joinToString(" • "),
+                    durationSec = track.durationSec,
+                    artworkUrl = track.thumbnailUrl,
+                    isCurrent = track.id == currentTrack?.id,
+                    onClick = {
+                        onRowClick()
+                        actions.onTrackClick(track)
+                    },
+                )
+            }
+        }
+        if (state.canLoadMore || state.loadMoreFailed) {
+            item(key = "footer") {
+                ListFooter(loading = state.loadingMore || state.canLoadMore, failed = state.loadMoreFailed, onRetry = actions.onRetryLoadMore)
             }
         }
     }

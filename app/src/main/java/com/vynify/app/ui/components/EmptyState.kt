@@ -17,9 +17,16 @@ import androidx.compose.ui.unit.dp
 import com.vynify.app.R
 import com.vynify.app.ui.theme.VynifyTheme
 
-/** Centered vinyl mark with a title and message. Used for idle, empty and error states. */
+/** Centered vinyl mark with a title, message and optional action. Used for idle, empty and error states. */
 @Composable
-fun EmptyState(title: String, message: String, modifier: Modifier = Modifier, isError: Boolean = false) {
+fun EmptyState(
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+    isError: Boolean = false,
+    actionLabel: String? = null,
+    onAction: () -> Unit = {},
+) {
     val colors = VynifyTheme.colors
     Column(
         modifier.fillMaxWidth().padding(horizontal = VynifyTheme.spacing.xxl),
@@ -34,5 +41,8 @@ fun EmptyState(title: String, message: String, modifier: Modifier = Modifier, is
         )
         Text(title, style = VynifyTheme.type.title, color = if (isError) colors.error else colors.textPrimary, textAlign = TextAlign.Center)
         Text(message, style = VynifyTheme.type.bodySmall, color = colors.textSecondary, textAlign = TextAlign.Center)
+        if (actionLabel != null) {
+            PillButton(actionLabel, onAction, Modifier.padding(top = VynifyTheme.spacing.sm))
+        }
     }
 }
