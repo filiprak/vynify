@@ -44,6 +44,20 @@ data class DiscogsFilters(
     fun activeCount(): Int =
         listOfNotNull(genre, format).size + text.size + if (yearFrom.isNotBlank() || yearTo.isNotBlank()) 1 else 0
 
+    /** Short preview of the active filters, e.g. "Rock · 1990–1999 · Vinyl · Grunge"; empty if none. */
+    fun summary(): String {
+        val from = yearFrom.trim()
+        val to = yearTo.trim()
+        val years = when {
+            from.isEmpty() && to.isEmpty() -> null
+            from == to -> from
+            else -> "$from–$to"
+        }
+        return listOfNotNull(genre, years, format)
+            .plus(DiscogsTextFilter.entries.mapNotNull { text[it] })
+            .joinToString(" · ")
+    }
+
     fun withText(filter: DiscogsTextFilter, value: String): DiscogsFilters {
         val clean = value.trim()
         return copy(text = if (clean.isEmpty()) text - filter else text + (filter to clean))

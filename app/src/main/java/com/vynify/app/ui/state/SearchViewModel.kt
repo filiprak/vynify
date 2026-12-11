@@ -42,10 +42,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** Bottom navigation destinations, in display order. */
 enum class SearchTab(val label: String) {
-    SONGS("Songs"),
-    VIDEOS("Videos"),
-    ADVANCED("Advanced"),
+    DISCOGS("Discogs"),
+    SONGS("YT Music"),
+    VIDEOS("YT Videos"),
     PLAYLISTS("Playlists"),
 }
 
@@ -57,7 +58,7 @@ data class AlbumUiState(
 )
 
 data class SearchUiState(
-    val tab: SearchTab = SearchTab.SONGS,
+    val tab: SearchTab = SearchTab.DISCOGS,
     /** Advanced (Discogs) filters, edited on the Filters screen. */
     val filters: DiscogsFilters = DiscogsFilters(),
     /** Songs / Videos results. */
@@ -78,7 +79,7 @@ data class SearchUiState(
     val playlists: List<Playlist> = emptyList(),
     val hasPlaylists: Boolean = false,
 ) {
-    val isEmpty: Boolean get() = if (tab == SearchTab.ADVANCED) albums.isEmpty() else tracks.isEmpty()
+    val isEmpty: Boolean get() = if (tab == SearchTab.DISCOGS) albums.isEmpty() else tracks.isEmpty()
 }
 
 class SearchViewModel : ViewModel() {
@@ -92,6 +93,12 @@ class SearchViewModel : ViewModel() {
 
     /** Text of the search field; owned here so it survives configuration changes. */
     val query = TextFieldState()
+
+    /** Text of the Playlists tab's field: a separate filter, so it never touches the music search. */
+    val playlistQuery = TextFieldState()
+
+    /** The search field shown on [tab]. */
+    fun queryFor(tab: SearchTab): TextFieldState = if (tab == SearchTab.PLAYLISTS) playlistQuery else query
 
     /** Advanced year filter fields; either may be left empty. Restored from the last session. */
     val yearFrom = TextFieldState(FiltersStore.filters.yearFrom)
@@ -114,6 +121,8 @@ class SearchViewModel : ViewModel() {
     private var lastAdvanced: DiscogsQuery? = null
 
     init {
+        // Discogs opens first: show results for the filters kept from the last session
+        search(debounceMs = 0)
         // Live search as you type, debounced so we don't hit the network on every keystroke
         viewModelScope.launch {
             snapshotFlow { query.text.toString().trim() }
@@ -121,7 +130,7 @@ class SearchViewModel : ViewModel() {
                 .drop(1)
                 .collect {
                     // Discogs allows 60 requests a minute, so wait a little longer there
-                    search(debounceMs = if (_state.value.tab == SearchTab.ADVANCED) 800 else 450)
+                    search(debounceMs = if (_state.value.tab == SearchTab.DISCOGS) 800 else 450)
                 }
         }
         // Filter fields: kept in the state and saved as they are typed; searched when the
@@ -139,9 +148,9 @@ class SearchViewModel : ViewModel() {
                 }
             }
         }
-        // Playlists, filtered by the search field
+        // Playlists, filtered by their own search field
         viewModelScope.launch {
-            combine(PlaylistStore.playlists, snapshotFlow { query.text.toString().trim() }) { all, text ->
+            combine(PlaylistStore.playlists, snapshotFlow { playlistQuery.text.toString().trim() }) { all, text ->
                 all to all.filter { text.isEmpty() || it.name.contains(text, ignoreCase = true) }
             }.collect { (all, shown) ->
                 _state.update { it.copy(playlists = shown, hasPlaylists = all.isNotEmpty()) }
@@ -150,7 +159,7 @@ class SearchViewModel : ViewModel() {
         viewModelScope.launch {
             SettingsStore.discogsToken.map { it.isNotBlank() }.distinctUntilChanged().drop(1).collect { has ->
                 _state.update { it.copy(hasDiscogsToken = has) }
-                if (_state.value.tab == SearchTab.ADVANCED) search(debounceMs = 0)
+                if (_state.value.tab == SearchTab.DISCOGS) search(debounceMs = 0)
             }
         }
     }
@@ -182,7 +191,7 @@ class SearchViewModel : ViewModel() {
 
     /** The Filters screen closed: search again if the filters changed. */
     fun applyFilters() {
-        if (_state.value.tab == SearchTab.ADVANCED && advancedQuery() != lastAdvanced) search(debounceMs = 0)
+        if (_state.value.tab == SearchTab.DISCOGS && advancedQuery() != lastAdvanced) search(debounceMs = 0)
     }
 
     private fun updateFilters(change: (DiscogsFilters) -> DiscogsFilters) {
@@ -207,7 +216,7 @@ class SearchViewModel : ViewModel() {
         val text = query.text.toString().trim()
         val tab = _state.value.tab
         val advanced = advancedQuery()
-        lastAdvanced = advanced.takeIf { tab == SearchTab.ADVANCED }
+        lastAdvanced = advanced.takeIf { tab == SearchTab.DISCOGS }
         val reset = { label: String? ->
             trackList = null
             albumList = null
@@ -220,7 +229,7 @@ class SearchViewModel : ViewModel() {
         }
         val idle = when (tab) {
             SearchTab.PLAYLISTS -> true // filtered locally, see init
-            SearchTab.ADVANCED -> !_state.value.hasDiscogsToken || advanced.isBlank
+            SearchTab.DISCOGS -> !_state.value.hasDiscogsToken || advanced.isBlank
             SearchTab.SONGS, SearchTab.VIDEOS -> text.isEmpty()
         }
         if (idle) return reset(null)
@@ -228,9 +237,9 @@ class SearchViewModel : ViewModel() {
         searchJob = viewModelScope.launch {
             delay(debounceMs)
             _state.update { it.copy(loading = true, error = null, loadMoreFailed = false) }
-            val label = if (tab == SearchTab.ADVANCED) advanced.label() else "“$text”"
+            val label = if (tab == SearchTab.DISCOGS) advanced.label() else "“$text”"
             try {
-                if (tab == SearchTab.ADVANCED) {
+                if (tab == SearchTab.DISCOGS) {
                     val list = PagedList(Album::id) { page -> DiscogsApi.search(advanced, page) }
                     list.loadMore()
                     trackList = null
@@ -259,7 +268,7 @@ class SearchViewModel : ViewModel() {
     fun loadMore() {
         val s = _state.value
         if (s.loading || s.loadingMore || !s.canLoadMore) return
-        val list: PagedList<*> = (if (s.tab == SearchTab.ADVANCED) albumList else trackList) ?: return
+        val list: PagedList<*> = (if (s.tab == SearchTab.DISCOGS) albumList else trackList) ?: return
         loadMoreJob = viewModelScope.launch {
             _state.update { it.copy(loadingMore = true, loadMoreFailed = false) }
             try {

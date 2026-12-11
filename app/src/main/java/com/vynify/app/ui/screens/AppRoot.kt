@@ -15,6 +15,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,12 +34,27 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vynify.app.engine.Track
 import com.vynify.app.settings.Playlist
 import com.vynify.app.ui.state.AlbumUiState
+import com.vynify.app.ui.components.BottomNavBar
+import com.vynify.app.ui.components.NavItem
 import com.vynify.app.ui.components.Notice
 import com.vynify.app.ui.state.PlayerViewModel
 import com.vynify.app.ui.state.PlaylistsViewModel
+import com.vynify.app.ui.state.SearchTab
 import com.vynify.app.ui.state.SearchViewModel
 import com.vynify.app.ui.state.SettingsViewModel
 import com.vynify.app.ui.theme.VynifyTheme
+
+private val navItems = SearchTab.entries.map { tab ->
+    NavItem(
+        tab.label,
+        when (tab) {
+            SearchTab.DISCOGS -> Icons.Rounded.Album
+            SearchTab.SONGS -> Icons.Rounded.MusicNote
+            SearchTab.VIDEOS -> Icons.Rounded.SmartDisplay
+            SearchTab.PLAYLISTS -> Icons.AutoMirrored.Rounded.QueueMusic
+        },
+    )
+}
 
 @Composable
 fun AppRoot(
@@ -67,22 +87,28 @@ fun AppRoot(
     val spacing = VynifyTheme.spacing
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     val miniPlayerSpace = if (hasTrack) VynifyTheme.sizes.miniPlayerHeight + spacing.lg else 0.dp
+    val navBarSpace = VynifyTheme.sizes.bottomNavHeight + VynifyTheme.sizes.divider
     val contentPadding = PaddingValues(
         top = insets.calculateTopPadding(),
-        bottom = insets.calculateBottomPadding() + miniPlayerSpace,
+        bottom = insets.calculateBottomPadding() + navBarSpace + miniPlayerSpace,
     )
+    // A destination opens at its root: close an album or playlist opened on top
+    val selectTab = { tab: SearchTab ->
+        searchViewModel.closeAlbum()
+        playlistsViewModel.close()
+        searchViewModel.onTabChange(tab)
+    }
     val play = { track: Track -> playerViewModel.play(track, searchViewModel.sequenceFor(track)) }
     val addOne = { track: Track -> playlistsViewModel.addToPlaylist(listOf(track)) }
 
     Box(Modifier.fillMaxSize().background(VynifyTheme.colors.background)) {
         SearchScreen(
             state = search,
-            query = searchViewModel.query,
+            query = searchViewModel.queryFor(search.tab),
             currentTrack = player.track,
             actions = SearchActions(
                 onSubmit = searchViewModel::submit,
                 onRetry = searchViewModel::retry,
-                onTabChange = searchViewModel::onTabChange,
                 onOpenFilters = { filtersOpen = true },
                 onLoadMore = searchViewModel::loadMore,
                 onRetryLoadMore = searchViewModel::retryLoadMore,
@@ -143,7 +169,14 @@ fun AppRoot(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = spacing.sm),
+                .padding(bottom = navBarSpace + spacing.sm),
+        )
+
+        BottomNavBar(
+            items = navItems,
+            selectedIndex = search.tab.ordinal,
+            onSelect = { selectTab(SearchTab.entries[it]) },
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
 
         AnimatedVisibility(
@@ -211,7 +244,7 @@ fun AppRoot(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = miniPlayerSpace + spacing.lg),
+                    .padding(bottom = navBarSpace + miniPlayerSpace + spacing.lg),
             )
         }
 

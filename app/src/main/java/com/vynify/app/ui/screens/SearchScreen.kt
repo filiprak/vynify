@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.style.TextOverflow
 import com.vynify.app.engine.Album
 import com.vynify.app.engine.Track
 import com.vynify.app.ui.components.Chip
@@ -34,7 +37,6 @@ import com.vynify.app.ui.components.LoadMoreEffect
 import com.vynify.app.ui.components.SearchField
 import com.vynify.app.ui.components.TrackRow
 import com.vynify.app.ui.components.PillButton
-import com.vynify.app.ui.components.TabBar
 import com.vynify.app.settings.Playlist
 import com.vynify.app.ui.state.SearchTab
 import com.vynify.app.ui.state.SearchUiState
@@ -44,7 +46,6 @@ import com.vynify.app.ui.theme.VynifyTheme
 data class SearchActions(
     val onSubmit: () -> Unit,
     val onRetry: () -> Unit,
-    val onTabChange: (SearchTab) -> Unit,
     val onOpenFilters: () -> Unit,
     val onLoadMore: () -> Unit,
     val onRetryLoadMore: () -> Unit,
@@ -68,7 +69,7 @@ fun SearchScreen(
     val spacing = VynifyTheme.spacing
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
-    val advanced = state.tab == SearchTab.ADVANCED
+    val advanced = state.tab == SearchTab.DISCOGS
     val playlists = state.tab == SearchTab.PLAYLISTS
     val needsToken = advanced && !state.hasDiscogsToken
 
@@ -78,7 +79,7 @@ fun SearchScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "Search",
+                state.tab.label,
                 style = VynifyTheme.type.display,
                 color = VynifyTheme.colors.textPrimary,
                 modifier = Modifier.weight(1f),
@@ -92,28 +93,23 @@ fun SearchScreen(
                 actions.onSubmit()
             },
             placeholder = when (state.tab) {
-                SearchTab.ADVANCED -> "Artist, album or keyword"
+                SearchTab.DISCOGS -> "Artist, album or keyword"
                 SearchTab.PLAYLISTS -> "Find a playlist"
                 SearchTab.SONGS, SearchTab.VIDEOS -> "What do you want to play?"
             },
             modifier = Modifier.padding(horizontal = spacing.screen),
         )
-        TabBar(
-            labels = SearchTab.entries.map { it.label },
-            selectedIndex = state.tab.ordinal,
-            onSelect = { actions.onTabChange(SearchTab.entries[it]) },
-            modifier = Modifier.padding(top = spacing.sm),
-        )
         if (advanced && state.hasDiscogsToken) {
             FiltersBar(state, actions.onOpenFilters)
         }
+        Spacer(Modifier.height(spacing.lg))
 
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when {
                 needsToken ->
                     EmptyState(
                         "Connect Discogs",
-                        "Advanced search uses the Discogs catalog. Add your personal access token in Settings.",
+                        "Browsing the Discogs catalog needs your personal access token. Add it in Settings.",
                         Modifier.align(Alignment.Center),
                         actionLabel = "Open settings",
                         onAction = actions.onOpenSettings,
@@ -161,7 +157,7 @@ fun SearchScreen(
     }
 }
 
-/** "Filters" button with the number of active filters, and the result order. */
+/** "Filters" button with the number of active filters, then a preview of them and the result order. */
 @Composable
 private fun FiltersBar(state: SearchUiState, onOpen: () -> Unit) {
     val spacing = VynifyTheme.spacing
@@ -172,10 +168,15 @@ private fun FiltersBar(state: SearchUiState, onOpen: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
         Chip(if (count > 0) "Filters · $count" else "Filters", selected = count > 0, onClick = onOpen, icon = Icons.Rounded.Tune)
+        val summary = state.filters.summary()
+        val sort = state.filters.sort.label.lowercase()
         Text(
-            "Sorted by ${state.filters.sort.label.lowercase()}",
+            if (summary.isEmpty()) "Sorted by $sort" else "$summary · $sort",
             style = VynifyTheme.type.caption,
             color = VynifyTheme.colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -188,7 +189,7 @@ private fun PlaylistList(state: SearchUiState, actions: SearchActions, contentPa
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             EmptyState(
                 "No playlists yet",
-                "Create one, then add songs with the + button on any result, or whole albums from Advanced search.",
+                "Create one, then add songs with the + button on any result, or whole albums from Discogs.",
                 actionLabel = "New playlist",
                 onAction = actions.onNewPlaylist,
             )
@@ -251,7 +252,7 @@ private fun ResultList(
         contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + VynifyTheme.spacing.sm),
         modifier = Modifier.fillMaxSize(),
     ) {
-        if (state.tab == SearchTab.ADVANCED) {
+        if (state.tab == SearchTab.DISCOGS) {
             items(state.albums, key = { it.id }) { album ->
                 AlbumRow(album, currentTrack, onClick = {
                     onRowClick()

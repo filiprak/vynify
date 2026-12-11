@@ -47,11 +47,11 @@ Keep the build **warning-free** (no deprecated APIs).
 ## Scope (do not expand without the user asking)
 
 - Playback: **YouTube and YouTube Music only** (`ServiceList.YouTube`). No other stream sources.
-- Catalog: **Discogs** for the Advanced tab only (genre / year search, album tracklists), using a
+- Catalog: **Discogs** for the Discogs tab only (genre / year search, album tracklists), using a
   personal access token the user enters in Settings. Nothing is ever played from Discogs: its
   tracks are matched to YouTube (`TrackMatcher`). No other catalog APIs.
-- Features: search (Songs / Videos / Advanced), play a result, auto-play the next result
-  (infinite scroll pages are loaded as needed), loop the results, shuffle mode (auto-next
+- Features: search (Discogs / YT Music / YT Videos tabs in a bottom navigation bar, Discogs
+  first), play a result, auto-play the next result (infinite scroll pages are loaded as needed), loop the results, shuffle mode (auto-next
   picks a random loaded result instead), Discogs search filters on
   their own Filters screen (kept across restarts), and playlists: create, rename, delete, add a
   song or a whole album, remove songs, play in order or shuffled. No user-built queue, library
@@ -66,7 +66,7 @@ engine/      extractor facade (MusicEngine), DownloaderImpl, YoutubeDataSource, 
 playback/    PlaybackService (MediaSessionService + ExoPlayer), YoutubeMediaSourceFactory,
              ResolvedCache, PlaybackQueue
 update/      AppUpdater (self-update from the GitHub "latest" release), AppVersion (semver → versionCode)
-settings/    SettingsStore (Discogs token, loop flag), FiltersStore (Advanced filters),
+settings/    SettingsStore (Discogs token, loop flag), FiltersStore (Discogs filters),
              PlaylistStore (playlists as JSON), FavoritesMigration (old favorite albums ->
              "Favorites" playlist); all in SharedPreferences
 ui/theme     design-system tokens          ui/components  reusable composables
@@ -82,7 +82,7 @@ appends it to the player's playlist, so the next track starts without a gap. A p
 retried (resume from the same position, re-resolving the stream now and then) for up to 30 s,
 then the track is skipped; while offline it waits for the connection instead (`RetryPolicy`).
 
-Discogs: 60 requests/min per IP, so the Advanced tab debounces typing longer, tracklists are
+Discogs: 60 requests/min per IP, so the Discogs tab debounces typing longer, tracklists are
 fetched only when an album is opened or reached by auto-next, and they are cached.
 
 ## Engine rules

@@ -68,7 +68,7 @@ fun SettingsScreen(
             Text("Discogs", style = VynifyTheme.type.title, color = colors.textPrimary)
             Text(
                 buildAnnotatedString {
-                    append("Advanced search uses the Discogs catalog and needs a personal access token. Sign in at ")
+                    append("The Discogs tab browses the Discogs catalog and needs a personal access token. Sign in at ")
                     withLink(
                         LinkAnnotation.Url(
                             DISCOGS_DEVELOPERS_URL,

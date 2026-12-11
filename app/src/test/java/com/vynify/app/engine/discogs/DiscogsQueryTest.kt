@@ -42,6 +42,18 @@ class DiscogsQueryTest {
     }
 
     @Test
+    fun summarizesActiveFilters() {
+        assertEquals("", DiscogsFilters(sort = DiscogsSort.NEWEST).summary())
+        val filters = DiscogsFilters(genre = "Rock", format = "Vinyl", yearFrom = "1990", yearTo = "1999")
+            .withText(DiscogsTextFilter.LABEL, "Sub Pop")
+            .withText(DiscogsTextFilter.STYLE, "Grunge")
+        assertEquals("Rock · 1990–1999 · Vinyl · Grunge · Sub Pop", filters.summary())
+        assertEquals("1977", DiscogsFilters(yearFrom = "1977", yearTo = "1977").summary())
+        assertEquals("1980–", DiscogsFilters(yearFrom = "1980").summary())
+        assertEquals("–1969", DiscogsFilters(yearTo = "1969").summary())
+    }
+
+    @Test
     fun countsYearsAsOneFilter() {
         assertEquals(3, DiscogsFilters(genre = "Jazz", yearFrom = "1960", yearTo = "1969").withText(DiscogsTextFilter.ARTIST, "Davis").activeCount())
     }

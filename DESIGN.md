@@ -66,7 +66,7 @@ Raw palette values sit in `Palette` (internal); never use them from UI code.
 `artworkSmall 4dp · artworkLarge 8dp · card 8dp · input 6dp · pill · circle`
 
 ### Sizes (`VynifyTheme.sizes`)
-`rowArtwork 52 · miniPlayerArtwork 40 · miniPlayerHeight 60 · iconSmall 20 · icon 24 · iconLarge 32 · touchTarget 48 · playButtonLarge 68 · searchFieldHeight 48 · chipHeight 32 · progressThin 2 · progressStroke 2 · albumArtwork 160 · tabIndicator 3 · divider 1 · yearFieldWidth 96 · dialogList 320 · dismissDrag 120` (how far Now Playing is dragged down before it closes)
+`rowArtwork 52 · miniPlayerArtwork 40 · miniPlayerHeight 60 · iconSmall 20 · icon 24 · iconLarge 32 · touchTarget 48 · playButtonLarge 68 · searchFieldHeight 48 · chipHeight 32 · progressThin 2 · progressStroke 2 · albumArtwork 160 · bottomNavHeight 64 · divider 1 · yearFieldWidth 96 · dialogList 320 · dismissDrag 120` (how far Now Playing is dragged down before it closes)
 
 ## Components (`ui/components`)
 
@@ -75,7 +75,7 @@ Raw palette values sit in `Palette` (internal); never use them from UI code.
 | `Artwork` | Square, center-cropped cover with note placeholder |
 | `TrackRow` | Search result row: artwork, title, "Kind • Artist", duration, optional trailing action (add to / remove from playlist) |
 | `SearchField` | Light rounded search input (`TextFieldState`) |
-| `TabBar` | Top-level tabs: text labels, accent underline on the selected one, hairline below. Unlike `Chip` on purpose |
+| `BottomNavBar` | Top-level navigation pinned to the bottom: icon over label, accent on the selected item, hairline above. Unlike `Chip` on purpose |
 | `Chip` | Pill filter chip with optional leading icon, accent when selected (filters only, never navigation) |
 | `TextInput` | Dark rounded one-line input with optional caption label, accent outline when focused, clear action (filter fields, playlist names) |
 | `AppDialog` | Centered `surfaceHigh` card: title, content, right-aligned `PillButton`s |
