@@ -51,7 +51,8 @@ Keep the build **warning-free** (no deprecated APIs).
   personal access token the user enters in Settings. Nothing is ever played from Discogs: its
   tracks are matched to YouTube (`TrackMatcher`). No other catalog APIs.
 - Features: search (Songs / Videos / Advanced), play a result, auto-play the next result
-  (infinite scroll pages are loaded as needed), loop the results, Discogs search filters on
+  (infinite scroll pages are loaded as needed), loop the results, shuffle mode (auto-next
+  picks a random loaded result instead), Discogs search filters on
   their own Filters screen (kept across restarts), and playlists: create, rename, delete, add a
   song or a whole album, remove songs, play in order or shuffled. No user-built queue, library
   of tracks, downloads, accounts.

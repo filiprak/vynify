@@ -1,5 +1,6 @@
 package com.vynify.app.playback
 
+import com.vynify.app.engine.RandomPicker
 import com.vynify.app.engine.Track
 import com.vynify.app.engine.TrackSequence
 import com.vynify.app.engine.next
@@ -19,6 +20,10 @@ object PlaybackQueue {
     @Volatile
     private var sequence: TrackSequence? = null
 
+    /** Shuffle mode's memory of recent picks, fresh for every new sequence. */
+    @Volatile
+    private var picker = RandomPicker()
+
     private val _requeue = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** Emits when the sequence changed under the playing track, so its next track is stale. */
@@ -26,14 +31,22 @@ object PlaybackQueue {
 
     fun start(sequence: TrackSequence?) {
         this.sequence = sequence
+        picker = RandomPicker()
     }
 
     /** Switches to [sequence] while its track keeps playing: the queued next track is replaced. */
     fun switchTo(sequence: TrackSequence?) {
-        this.sequence = sequence
+        start(sequence)
         _requeue.tryEmit(Unit)
     }
 
-    /** The track after [track], restarting from the first result when looping is on. */
-    suspend fun next(track: Track): Track? = sequence?.next(track, SettingsStore.loop.value)
+    /**
+     * The track after [track]: a random result in shuffle mode, else the following one,
+     * restarting from the first result when looping is on.
+     */
+    suspend fun next(track: Track): Track? = sequence?.next(
+        track,
+        loop = SettingsStore.loop.value,
+        shuffle = picker.takeIf { SettingsStore.shuffle.value },
+    )
 }

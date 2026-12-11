@@ -9,11 +9,57 @@ interface TrackSequence {
 
     /** The track after [track], loading further result pages if needed; null at the end. */
     suspend fun after(track: Track): Track?
+
+    /**
+     * Shuffle mode: a random result other than [track] (from the results loaded so far), avoiding
+     * the ones [picker] picked recently; null if there is no other.
+     */
+    suspend fun random(track: Track, picker: RandomPicker): Track?
 }
 
-/** Next track, wrapping around to the first one when [loop] is on. */
-suspend fun TrackSequence.next(track: Track, loop: Boolean): Track? =
-    after(track) ?: if (loop) first() else null
+/**
+ * Next track: in shuffle mode (a [shuffle] picker given) a random result, which never ends;
+ * else the following one, wrapping around to the first when [loop] is on.
+ */
+suspend fun TrackSequence.next(track: Track, loop: Boolean, shuffle: RandomPicker? = null): Track? =
+    if (shuffle != null) random(track, shuffle) else after(track) ?: if (loop) first() else null
+
+/**
+ * Random picks that avoid repeating the recently picked tracks, so a shuffle goes through most
+ * of the results before coming back to one.
+ */
+class RandomPicker(val random: Random = Random.Default) {
+    private val recent = ArrayDeque<String>()
+
+    /** A random track of [tracks] other than [current], preferring ones not picked recently. */
+    fun pick(tracks: List<Track>, current: Track?): Track? = synchronized(recent) {
+        val others = tracks.filter { it.id != current?.id }
+        val memory = minOf(RECENT_SIZE, others.size)
+        // The playing track counts as played (e.g. the one tapped to start the shuffle)
+        current?.let { remember(it, memory) }
+        // Few tracks to choose from: a recent one is fine, just not the same one again
+        val pool = others.filter { it.id !in recent }.ifEmpty { others }
+        val choice = pool.randomOrNull(random) ?: return null
+        remember(choice, memory)
+        choice
+    }
+
+    /** Whether [track] was picked recently. */
+    fun isRecent(track: Track): Boolean = synchronized(recent) { track.id in recent }
+
+    /** Records [track] as picked (for picks made outside [pick]). */
+    fun remember(track: Track, memory: Int = RECENT_SIZE) = synchronized(recent) {
+        recent.remove(track.id)
+        recent.addLast(track.id)
+        // Remember most of the choices, so a short list still cycles through all of its tracks
+        while (recent.size > memory) recent.removeFirst()
+    }
+
+    private companion object {
+        /** Tracks not repeated for this many picks, when there are enough to choose from. */
+        const val RECENT_SIZE = 50
+    }
+}
 
 /** Songs / Videos results: plays the list in order. */
 class ListSequence(private val list: PagedList<Track>) : TrackSequence {
@@ -23,6 +69,11 @@ class ListSequence(private val list: PagedList<Track>) : TrackSequence {
         val index = list.items.indexOfFirst { it.id == track.id }
         if (index < 0) return null
         return if (list.loadUntil(index + 1)) list.items[index + 1] else null
+    }
+
+    override suspend fun random(track: Track, picker: RandomPicker): Track? {
+        list.loadUntil(0)
+        return picker.pick(list.items, track)
     }
 }
 
@@ -43,6 +94,24 @@ class AlbumSequence(
         val index = tracks.indexOfFirst { it.id == track.id }
         if (index >= 0 && index + 1 < tracks.size) return tracks[index + 1]
         return firstTrackFrom(albumIndex + 1)
+    }
+
+    /**
+     * A random album of the loaded results, then a random track of it. Tracklists are fetched
+     * only for the albums tried (Discogs rate limit), and they are cached.
+     */
+    override suspend fun random(track: Track, picker: RandomPicker): Track? {
+        albums.loadUntil(0)
+        picker.remember(track)
+        var fallback: Track? = null
+        repeat(MAX_EMPTY_ALBUMS) {
+            val album = albums.items.randomOrNull(picker.random) ?: return null
+            val others = tracksOf(album).filter { it.id != track.id }
+            val fresh = others.filterNot(picker::isRecent)
+            if (fresh.isNotEmpty()) return fresh.random(picker.random).also { picker.remember(it) }
+            if (fallback == null) fallback = others.randomOrNull(picker.random)
+        }
+        return fallback?.also { picker.remember(it) }
     }
 
     /** First track of the first album from [start] that has one, loading pages as needed. */
@@ -81,6 +150,8 @@ class PlaylistSequence(private val tracks: () -> List<Track>) : TrackSequence {
         val index = list.indexOfFirst { it.id == track.id }
         return if (index >= 0) list.getOrNull(index + 1) else null
     }
+
+    override suspend fun random(track: Track, picker: RandomPicker): Track? = picker.pick(tracks(), track)
 }
 
 /**
@@ -90,31 +161,16 @@ class PlaylistSequence(private val tracks: () -> List<Track>) : TrackSequence {
 class ShuffleSequence(
     /** Read on every pick, so adding or removing a track takes effect right away. */
     private val tracks: () -> List<Track>,
-    private val random: Random = Random.Default,
+    random: Random = Random.Default,
 ) : TrackSequence {
-    private val recent = ArrayDeque<String>()
+    private val picker = RandomPicker(random)
 
-    override suspend fun first(): Track? = pick(current = null)
+    override suspend fun first(): Track? = picker.pick(tracks(), current = null)
 
-    override suspend fun after(track: Track): Track? = pick(current = track)
+    override suspend fun after(track: Track): Track? = picker.pick(tracks(), track)
 
-    private fun pick(current: Track?): Track? = synchronized(recent) {
-        val others = tracks().filter { it.id != current?.id }
-        // Few tracks to choose from: a recent one is fine, just not the same one again
-        val pool = others.filter { it.id !in recent }.ifEmpty { others }
-        val choice = pool.randomOrNull(random) ?: return null
-        recent.remove(choice.id)
-        recent.addLast(choice.id)
-        // Remember most of the playlist, so a short one still cycles through all of its tracks
-        val memory = minOf(RECENT_SIZE, others.size)
-        while (recent.size > memory) recent.removeFirst()
-        choice
-    }
-
-    private companion object {
-        /** Tracks not repeated for this many picks, when there are enough to choose from. */
-        const val RECENT_SIZE = 50
-    }
+    // Already random: keeps its own memory of recent picks
+    override suspend fun random(track: Track, picker: RandomPicker): Track? = after(track)
 }
 
 /** Loads pages until [index] exists; false at the end of the results or after a failure. */

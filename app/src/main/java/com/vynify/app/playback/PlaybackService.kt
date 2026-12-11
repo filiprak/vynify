@@ -87,10 +87,10 @@ class PlaybackService : MediaSessionService() {
             .setCallback(Callback())
             .build()
 
-        // Toggling loop, or the UI switching to other results under the playing track, changes
+        // Toggling loop or shuffle, or the UI switching to other results under the playing track, changes
         // what comes next: drop and re-queue the next track
         scope.launch {
-            merge(SettingsStore.loop.drop(1), PlaybackQueue.requeue).collect {
+            merge(SettingsStore.loop.drop(1), SettingsStore.shuffle.drop(1), PlaybackQueue.requeue).collect {
                 player.removeUpcoming()
                 prefetchNext(player)
             }

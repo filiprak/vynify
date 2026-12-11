@@ -142,6 +142,50 @@ class TrackSequenceTest {
     }
 
     @Test
+    fun shuffleModePlaysRandomLoadedResultsWithoutEnding() = runBlocking {
+        val fake = FakeTracks(total = 30, pageSize = 10)
+        fake.list.loadMore()
+        val sequence = ListSequence(fake.list)
+        val picker = RandomPicker(Random(3))
+        var current = fake.all.first()
+        val played = mutableSetOf(current.id)
+        repeat(9) {
+            val next = sequence.next(current, loop = false, shuffle = picker)!!
+            assertTrue(next.id != current.id)
+            current = next
+            played += current.id
+        }
+        // Every loaded result once before any repeats; no further pages are fetched
+        assertEquals(fake.all.take(10).map { it.id }.toSet(), played)
+        assertEquals(1, fake.fetches)
+        // The last result doesn't end a shuffle, even with loop off
+        assertTrue(sequence.next(fake.all[9], loop = false, shuffle = picker) != null)
+    }
+
+    @Test
+    fun shuffleModeOverAlbumsPicksTracksOfRandomAlbums() = runBlocking {
+        val tracklists = mapOf(
+            "m1" to listOf(track("m1:A1", "m1"), track("m1:A2", "m1")),
+            "m2" to emptyList(),
+            "m3" to listOf(track("m3:A1", "m3")),
+        )
+        val fetched = mutableSetOf<String>()
+        val albums = PagedList(Album::id) { Page(listOf(album("m1"), album("m2"), album("m3")), hasMore = false) }
+        albums.loadMore()
+        val sequence = AlbumSequence(albums) { fetched += it.id; tracklists.getValue(it.id) }
+        val picker = RandomPicker(Random(5))
+        var current = track("m1:A1", "m1")
+        val played = mutableSetOf(current.id)
+        repeat(6) {
+            val next = sequence.random(current, picker)!!
+            assertTrue(next.id != current.id)
+            current = next
+            played += current.id
+        }
+        assertEquals(setOf("m1:A1", "m1:A2", "m3:A1"), played)
+    }
+
+    @Test
     fun playlistPlaysInOrderAndFollowsRemovals() = runBlocking {
         var tracks = listOf(track("a"), track("b"), track("c"))
         val sequence = PlaylistSequence { tracks }

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Text
@@ -59,6 +60,7 @@ fun NowPlayingScreen(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onToggleLoop: () -> Unit,
+    onToggleShuffle: () -> Unit,
     onAddToPlaylist: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -101,6 +103,12 @@ fun NowPlayingScreen(
                 modifier = Modifier.weight(1f),
             )
             IconAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to playlist", onAddToPlaylist)
+            IconAction(
+                Icons.Rounded.Shuffle,
+                if (state.shuffle) "Shuffle results: on" else "Shuffle results: off",
+                onToggleShuffle,
+                selected = state.shuffle,
+            )
             IconAction(
                 Icons.Rounded.Repeat,
                 if (state.loop) "Loop results: on" else "Loop results: off",

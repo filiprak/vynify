@@ -44,6 +44,8 @@ data class PlayerUiState(
     val error: String? = null,
     /** Start over from the first search result after the last one. */
     val loop: Boolean = false,
+    /** Auto-play a random result instead of the next one. */
+    val shuffle: Boolean = false,
 )
 
 /** Connects to [PlaybackService] via a MediaController and exposes its state to the UI. */
@@ -80,6 +82,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             SettingsStore.loop.collect { loop -> _state.update { it.copy(loop = loop) } }
         }
+        viewModelScope.launch {
+            SettingsStore.shuffle.collect { shuffle -> _state.update { it.copy(shuffle = shuffle) } }
+        }
     }
 
     /**
@@ -112,7 +117,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         playJob?.cancel()
         controller?.pause()
         resolving = true
-        _state.update { PlayerUiState(track = track, loading = true, loop = it.loop) }
+        _state.update { PlayerUiState(track = track, loading = true, loop = it.loop, shuffle = it.shuffle) }
         playJob = viewModelScope.launch {
             try {
                 // A tap right after launch may arrive before the service connection is up
@@ -230,6 +235,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissError() = _state.update { it.copy(error = null) }
 
     fun toggleLoop() = SettingsStore.setLoop(!SettingsStore.loop.value)
+
+    fun toggleShuffle() = SettingsStore.setShuffle(!SettingsStore.shuffle.value)
 
     private fun syncFromPlayer() {
         val c = controller ?: return

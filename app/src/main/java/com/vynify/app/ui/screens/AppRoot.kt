@@ -200,6 +200,7 @@ fun AppRoot(
                 onNext = playerViewModel::skipNext,
                 onPrevious = playerViewModel::skipPrevious,
                 onToggleLoop = playerViewModel::toggleLoop,
+                onToggleShuffle = playerViewModel::toggleShuffle,
                 onAddToPlaylist = { player.track?.let(addOne) },
             )
         }

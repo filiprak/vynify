@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 object SettingsStore {
     private const val KEY_DISCOGS_TOKEN = "discogs_token"
     private const val KEY_LOOP = "loop_results"
+    private const val KEY_SHUFFLE = "shuffle_results"
 
     private lateinit var prefs: SharedPreferences
 
@@ -24,10 +25,15 @@ object SettingsStore {
     /** Start over from the first search result after the last one has played. */
     val loop: StateFlow<Boolean> = _loop.asStateFlow()
 
+    private val _shuffle = MutableStateFlow(false)
+    /** Auto-play a random track of the current results instead of the next one. */
+    val shuffle: StateFlow<Boolean> = _shuffle.asStateFlow()
+
     fun init(context: Context) {
         prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         _discogsToken.value = prefs.getString(KEY_DISCOGS_TOKEN, "").orEmpty()
         _loop.value = prefs.getBoolean(KEY_LOOP, false)
+        _shuffle.value = prefs.getBoolean(KEY_SHUFFLE, false)
     }
 
     fun setDiscogsToken(token: String) {
@@ -39,5 +45,10 @@ object SettingsStore {
     fun setLoop(loop: Boolean) {
         prefs.edit { putBoolean(KEY_LOOP, loop) }
         _loop.value = loop
+    }
+
+    fun setShuffle(shuffle: Boolean) {
+        prefs.edit { putBoolean(KEY_SHUFFLE, shuffle) }
+        _shuffle.value = shuffle
     }
 }
