@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -25,7 +27,9 @@ import com.vynify.app.ui.components.SecretField
 import com.vynify.app.ui.components.TopBar
 import com.vynify.app.ui.state.SettingsUiState
 import com.vynify.app.ui.state.TokenStatus
+import com.vynify.app.ui.state.UpdateStatus
 import com.vynify.app.ui.theme.VynifyTheme
+import kotlin.math.roundToInt
 
 private const val DISCOGS_DEVELOPERS_URL = "https://www.discogs.com/settings/developers"
 
@@ -36,6 +40,9 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onSave: () -> Unit,
     onRemove: () -> Unit,
+    onCheckUpdate: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = VynifyTheme.colors
@@ -85,6 +92,59 @@ fun SettingsScreen(
                 is TokenStatus.Invalid -> s.message to true
             }
             Text(status, style = VynifyTheme.type.bodySmall, color = if (isError) colors.error else colors.textSecondary)
+
+            Spacer(Modifier.height(spacing.lg))
+            UpdatesSection(state, onCheckUpdate, onDownloadUpdate, onInstallUpdate)
         }
     }
 }
+
+/** "Updates": installed version and check → download → install of the newest GitHub build. */
+@Composable
+private fun UpdatesSection(
+    state: SettingsUiState,
+    onCheck: () -> Unit,
+    onDownload: () -> Unit,
+    onInstall: () -> Unit,
+) {
+    val colors = VynifyTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(VynifyTheme.spacing.md)) {
+        Text("Updates", style = VynifyTheme.type.title, color = colors.textPrimary)
+        Text("Installed version ${state.versionName}", style = VynifyTheme.type.bodySmall, color = colors.textSecondary)
+        if (!state.updatesSupported) {
+            Text(
+                "Updates install the release app, so they are off in debug builds.",
+                style = VynifyTheme.type.bodySmall,
+                color = colors.textTertiary,
+            )
+            return
+        }
+        when (val s = state.updateStatus) {
+            UpdateStatus.Idle, UpdateStatus.UpToDate, is UpdateStatus.Failed ->
+                PillButton("Check for updates", onClick = onCheck)
+            UpdateStatus.Checking -> PillButton("Checking…", onClick = {}, enabled = false)
+            is UpdateStatus.Available ->
+                PillButton("Download ${s.update.versionName} (${formatMegabytes(s.update.sizeBytes)})", onClick = onDownload)
+            is UpdateStatus.Downloading ->
+                PillButton("Downloading… ${(s.progress * 100).roundToInt()}%", onClick = {}, enabled = false)
+            is UpdateStatus.ReadyToInstall -> PillButton("Install ${s.update.versionName}", onClick = onInstall)
+        }
+        val (message, isError) = when (val s = state.updateStatus) {
+            UpdateStatus.UpToDate -> "You have the newest version." to false
+            is UpdateStatus.Available -> "A newer version is available." to false
+            is UpdateStatus.ReadyToInstall ->
+                if (state.needsInstallPermission) {
+                    "Allow Vynify to install apps in the screen that opened, then tap Install again." to false
+                } else {
+                    "Downloaded. Android will ask you to confirm the update." to false
+                }
+            is UpdateStatus.Failed -> s.message to true
+            else -> null to false
+        }
+        message?.let {
+            Text(it, style = VynifyTheme.type.bodySmall, color = if (isError) colors.error else colors.textSecondary)
+        }
+    }
+}
+
+private fun formatMegabytes(bytes: Long): String = "%.1f MB".format(bytes / 1_000_000.0)

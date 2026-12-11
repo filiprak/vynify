@@ -29,6 +29,11 @@ export JAVA_HOME=$(ls -d ~/.jdks/jdk-21*) ANDROID_HOME=~/Android/Sdk
   **"latest"** pre-release. Public download URL (linked in README, keep it stable):
   `https://github.com/filiprak/vynify/releases/download/latest/vynify.apk`.
   Pushing a `v*` tag creates a permanent versioned release.
+- Settings → Updates (`update/AppUpdater`) reads that release through the GitHub API: the
+  versionCode is the number after the last `-` in its title `Latest build (1.0.0-<run>)`, and
+  it downloads the `vynify.apk` asset, then hands it to the system installer (FileProvider,
+  `REQUEST_INSTALL_PACKAGES`). Keep the title format and asset name stable. Off in debug
+  builds (their `.debug` package id can't be updated by the release APK).
 - Nothing is published unless the release keystore secret is present (debug-signed builds
   would not update over release-signed installs).
 - Required repo secrets: `VYNIFY_KEYSTORE_BASE64`, `VYNIFY_KEYSTORE_PASSWORD`,
@@ -57,6 +62,7 @@ engine/      extractor facade (MusicEngine), DownloaderImpl, YoutubeDataSource, 
              PagedList (shared paged results), TrackMatcher, TrackSequence, discogs/
 playback/    PlaybackService (MediaSessionService + ExoPlayer), YoutubeMediaSourceFactory,
              ResolvedCache, PlaybackQueue
+update/      AppUpdater (self-update from the GitHub "latest" release)
 settings/    SettingsStore (Discogs token, loop flag), FavoritesStore (favorite albums as JSON);
              both in SharedPreferences
 ui/theme     design-system tokens          ui/components  reusable composables

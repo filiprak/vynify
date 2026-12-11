@@ -1,0 +1,108 @@
+package com.vynify.app.update
+
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import androidx.core.net.toUri
+import com.grack.nanojson.JsonArray
+import com.grack.nanojson.JsonObject
+import com.grack.nanojson.JsonParser
+import com.vynify.app.BuildConfig
+import com.vynify.app.engine.DownloaderImpl
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+
+/** A build published on GitHub. */
+data class AppUpdate(val versionName: String, val versionCode: Int, val apkUrl: String, val sizeBytes: Long)
+
+/**
+ * Self-update from the rolling "latest" GitHub release that CI publishes on every push to master
+ * (see .github/workflows/android.yml). The release title carries the version:
+ * "Latest build (1.0.0-<run>)", where the CI run number is also the versionCode.
+ */
+object AppUpdater {
+    private const val RELEASE_API = "https://api.github.com/repos/filiprak/vynify/releases/tags/latest"
+    private const val APK_NAME = "vynify.apk"
+    private const val APK_MIME = "application/vnd.android.package-archive"
+
+    /** The newest published build, or null if the release can't be read. */
+    suspend fun latest(): AppUpdate? = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(RELEASE_API)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "Vynify/${BuildConfig.VERSION_NAME}")
+            .build()
+        DownloaderImpl.getInstance().client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("GitHub request failed (HTTP ${response.code})")
+            parseRelease(response.body.string())
+        }
+    }
+
+    fun isNewer(update: AppUpdate): Boolean = update.versionCode > BuildConfig.VERSION_CODE
+
+    /** Downloads the APK into the app cache, reporting progress in 0..1. */
+    suspend fun download(context: Context, update: AppUpdate, onProgress: (Float) -> Unit): File =
+        withContext(Dispatchers.IO) {
+            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+            dir.listFiles()?.forEach { it.delete() } // older downloads
+            val target = File(dir, "vynify-${update.versionCode}.apk")
+            val request = Request.Builder().url(update.apkUrl).build()
+            DownloaderImpl.getInstance().client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("Download failed (HTTP ${response.code})")
+                val body = response.body
+                val total = body.contentLength().takeIf { it > 0 } ?: update.sizeBytes
+                body.byteStream().use { input ->
+                    target.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var done = 0L
+                        while (true) {
+                            ensureActive()
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            done += read
+                            if (total > 0) onProgress((done.toFloat() / total).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+            }
+            target
+        }
+
+    /** Whether the user allowed Vynify to install apps ("Install unknown apps"). */
+    fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+
+    /** Opens the system screen where the user allows Vynify to install apps. */
+    fun allowInstallsIntent(context: Context): Intent =
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** Hands the downloaded APK to the system installer, which updates the app in place. */
+    fun installIntent(context: Context, apk: File): Intent {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
+        return Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, APK_MIME)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    private val VERSION_IN_TITLE = Regex("""\(([^()]*?-(\d+))\)\s*$""")
+
+    /** Reads version and APK asset from the GitHub release JSON; null if either is missing. */
+    internal fun parseRelease(json: String): AppUpdate? {
+        val release = JsonParser.`object`().from(json)
+        val match = VERSION_IN_TITLE.find(release.getString("name", "")) ?: return null
+        val asset = release.getArray("assets", JsonArray()).filterIsInstance<JsonObject>()
+            .firstOrNull { it.getString("name", "") == APK_NAME } ?: return null
+        return AppUpdate(
+            versionName = match.groupValues[1],
+            versionCode = match.groupValues[2].toIntOrNull() ?: return null,
+            apkUrl = asset.getString("browser_download_url", null) ?: return null,
+            sizeBytes = asset.getLong("size", 0),
+        )
+    }
+}

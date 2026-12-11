@@ -125,6 +125,9 @@ fun AppRoot(
                 onBack = { settingsOpen = false },
                 onSave = settingsViewModel::save,
                 onRemove = settingsViewModel::remove,
+                onCheckUpdate = settingsViewModel::checkForUpdate,
+                onDownloadUpdate = settingsViewModel::downloadUpdate,
+                onInstallUpdate = settingsViewModel::install,
             )
         }
 

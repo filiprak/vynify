@@ -81,6 +81,8 @@ jobs:
 
       # Rolling "latest" release: always holds the newest master build under a fixed URL,
       # https://github.com/<owner>/<repo>/releases/download/latest/vynify.apk
+      # The app's in-app updater (AppUpdater) reads the versionCode from the title
+      # "Latest build (1.0.0-<run>)" and downloads the vynify.apk asset: keep both stable.
       - name: Publish rolling latest release
         if: github.event_name == 'push' && github.ref_type == 'branch' && env.SIGNED_WITH_RELEASE_KEY == 'true'
         env:

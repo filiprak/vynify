@@ -1,11 +1,16 @@
 package com.vynify.app.ui.state
 
+import android.app.Application
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.vynify.app.BuildConfig
 import com.vynify.app.engine.discogs.DiscogsApi
 import com.vynify.app.settings.SettingsStore
+import com.vynify.app.update.AppUpdate
+import com.vynify.app.update.AppUpdater
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,9 +27,29 @@ sealed interface TokenStatus {
     data class Invalid(val message: String) : TokenStatus
 }
 
-data class SettingsUiState(val tokenStatus: TokenStatus = TokenStatus.None, val saved: Boolean = false)
+/** Self-update from GitHub releases. */
+sealed interface UpdateStatus {
+    data object Idle : UpdateStatus
+    data object Checking : UpdateStatus
+    data object UpToDate : UpdateStatus
+    data class Available(val update: AppUpdate) : UpdateStatus
+    data class Downloading(val update: AppUpdate, val progress: Float) : UpdateStatus
+    data class ReadyToInstall(val update: AppUpdate, val apk: File) : UpdateStatus
+    data class Failed(val message: String) : UpdateStatus
+}
 
-class SettingsViewModel : ViewModel() {
+data class SettingsUiState(
+    val tokenStatus: TokenStatus = TokenStatus.None,
+    val saved: Boolean = false,
+    val versionName: String = BuildConfig.VERSION_NAME,
+    val updateStatus: UpdateStatus = UpdateStatus.Idle,
+    /** Debug builds have their own package id, so a release APK would not update them. */
+    val updatesSupported: Boolean = !BuildConfig.DEBUG,
+    /** Shown after sending the user to allow installs from Vynify. */
+    val needsInstallPermission: Boolean = false,
+)
+
+class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     /** The token being edited; starts with the saved one. */
     val token = TextFieldState(SettingsStore.discogsToken.value)
 
@@ -32,6 +57,7 @@ class SettingsViewModel : ViewModel() {
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
 
     private var checkJob: Job? = null
+    private var updateJob: Job? = null
 
     init {
         if (SettingsStore.discogsToken.value.isNotBlank()) check(SettingsStore.discogsToken.value)
@@ -53,6 +79,59 @@ class SettingsViewModel : ViewModel() {
     fun remove() {
         token.clearText()
         save()
+    }
+
+    fun checkForUpdate() {
+        updateJob?.cancel()
+        _state.update { it.copy(updateStatus = UpdateStatus.Checking) }
+        updateJob = viewModelScope.launch {
+            val status = try {
+                val latest = AppUpdater.latest()
+                when {
+                    latest == null -> UpdateStatus.Failed("No published build found.")
+                    AppUpdater.isNewer(latest) -> UpdateStatus.Available(latest)
+                    else -> UpdateStatus.UpToDate
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                UpdateStatus.Failed(e.userMessage())
+            }
+            _state.update { it.copy(updateStatus = status) }
+        }
+    }
+
+    fun downloadUpdate() {
+        val update = (_state.value.updateStatus as? UpdateStatus.Available)?.update ?: return
+        updateJob?.cancel()
+        _state.update { it.copy(updateStatus = UpdateStatus.Downloading(update, 0f)) }
+        updateJob = viewModelScope.launch {
+            val status = try {
+                val apk = AppUpdater.download(getApplication(), update) { progress ->
+                    _state.update { it.copy(updateStatus = UpdateStatus.Downloading(update, progress)) }
+                }
+                UpdateStatus.ReadyToInstall(update, apk)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                UpdateStatus.Failed(e.userMessage())
+            }
+            _state.update { it.copy(updateStatus = status) }
+            if (status is UpdateStatus.ReadyToInstall) install()
+        }
+    }
+
+    /** Opens the system installer; first asks the user to allow installs from Vynify if needed. */
+    fun install() {
+        val ready = _state.value.updateStatus as? UpdateStatus.ReadyToInstall ?: return
+        val context = getApplication<Application>()
+        if (!AppUpdater.canInstall(context)) {
+            _state.update { it.copy(needsInstallPermission = true) }
+            context.startActivity(AppUpdater.allowInstallsIntent(context))
+            return
+        }
+        _state.update { it.copy(needsInstallPermission = false) }
+        context.startActivity(AppUpdater.installIntent(context, ready.apk))
     }
 
     private fun check(value: String) {

@@ -22,7 +22,8 @@ Playback continues through the search results, optionally in a loop.
 (built automatically from the newest commit on `master`)
 
 Open the link on your phone and allow installing from your browser when Android asks.
-New builds install over the previous one. Versioned builds are on the
+New builds install over the previous one; later you can update from the app itself
+(**Settings → Updates → Check for updates**). Versioned builds are on the
 [Releases](https://github.com/filiprak/vynify/releases) page.
 
 Build: see `CLAUDE.md`. Design system: see `DESIGN.md`.
