@@ -23,14 +23,15 @@ export JAVA_HOME=$(ls -d ~/.jdks/jdk-21*) ANDROID_HOME=~/Android/Sdk
   `VYNIFY_KEYSTORE_PASSWORD`, `VYNIFY_KEY_ALIAS`, `VYNIFY_KEY_PASSWORD`), else the local
   properties file, else falls back to the debug key.
 - `.github/workflows/android.yml` runs tests and builds the signed release APK on every push/PR
-  (unzipped artifact `vynify-<version>.apk`, kept 30 days). `versionCode` = CI run number, so
-  every CI build installs over the previous one.
+  (unzipped artifact `vynify-<version>.apk`, kept 30 days). The version comes from the
+  `VERSION` file (see **Versioning** below).
 - Every push to `master` moves the `latest` tag and replaces `vynify.apk` in the rolling
   **"latest"** pre-release. Public download URL (linked in README, keep it stable):
   `https://github.com/filiprak/vynify/releases/download/latest/vynify.apk`.
-  Pushing a `v*` tag creates a permanent versioned release.
+  A push whose `VERSION` isn't higher than the published one is built but not published.
+  Pushing a `v*` tag creates a permanent versioned release; the tag must be `v` + `VERSION`.
 - Settings → Updates (`update/AppUpdater`) reads that release through the GitHub API: the
-  versionCode is the number after the last `-` in its title `Latest build (1.0.0-<run>)`, and
+  version is in its title `Latest build (1.2.3)` (versionCode derived by `AppVersion`), and
   it downloads the `vynify.apk` asset, then hands it to the system installer (FileProvider,
   `REQUEST_INSTALL_PACKAGES`). Keep the title format and asset name stable. Off in debug
   builds (their `.debug` package id can't be updated by the release APK).
@@ -63,7 +64,7 @@ engine/      extractor facade (MusicEngine), DownloaderImpl, YoutubeDataSource, 
              PagedList (shared paged results), TrackMatcher, TrackSequence, discogs/
 playback/    PlaybackService (MediaSessionService + ExoPlayer), YoutubeMediaSourceFactory,
              ResolvedCache, PlaybackQueue
-update/      AppUpdater (self-update from the GitHub "latest" release)
+update/      AppUpdater (self-update from the GitHub "latest" release), AppVersion (semver → versionCode)
 settings/    SettingsStore (Discogs token, loop flag), FiltersStore (Advanced filters),
              PlaylistStore (playlists as JSON), FavoritesMigration (old favorite albums ->
              "Favorites" playlist); all in SharedPreferences
@@ -106,12 +107,28 @@ Unit-test pure logic where a bug would be costly or subtle (request rewriting, s
 formatting, YouTube matching, Discogs parsing, play-next order). Don't write tests that only exercise Android framework or library glue, and keep
 network-dependent tests out of the suite.
 
+## Versioning
+
+[Semantic Versioning](https://semver.org): the version lives in `VERSION` at the repo root
+(`MAJOR.MINOR.PATCH`, nothing else: no `-<run>` or other suffix). Gradle derives
+`versionCode = major * 1_000_000 + minor * 1_000 + patch` from it (`app/build.gradle.kts`, kept
+in step with `update/AppVersion.kt`), so minor and patch stay ≤ 999.
+
+**Every commit bumps `VERSION`**, in that same commit, by its Conventional Commit type:
+- breaking change (`!` / `BREAKING CHANGE:`): **major** (`1.4.2` → `2.0.0`)
+- `feat`: **minor** (`1.4.2` → `1.5.0`)
+- any other type (`fix`, `perf`, `refactor`, `docs`, `build`, `ci`, `chore`, ...): **patch**
+  (`1.4.2` → `1.4.3`)
+
+When several commits are made in a row, bump from the previous commit's version, once per
+commit. The commit message summary ends with the new version in parentheses (see Commits).
+
 ## Commits
 
 Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
 
 ```
-<type>(<optional scope>): <summary>
+<type>(<optional scope>): <summary> (<new version>)
 
 <optional body: what and why, wrapped at 72 chars>
 
@@ -123,11 +140,12 @@ Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
   `ci`, `chore` (anything else, e.g. tooling).
 - **Scopes** (optional, match the architecture): `engine`, `potoken`, `discogs`, `playback`,
   `ui`, `design`, `search`, `player`, `settings`, `deps`, `icon`.
-- **Summary:** imperative mood, lowercase, no trailing period, ≤ 72 chars
-  (`fix(playback): resume after audio focus loss`, not `Fixed playback.`).
+- **Summary:** imperative mood, lowercase, no trailing period, ≤ 72 chars including the
+  version, which ends it: the `VERSION` this commit bumps to (see Versioning)
+  (`fix(playback): resume after audio focus loss (1.4.3)`, not `Fixed playback.`).
 - Breaking changes: `!` after the type/scope and a `BREAKING CHANGE:` footer.
 - One logical change per commit; build and unit tests must pass at every commit.
-- Dependency bumps: `build(deps): bump media3 to 1.12.0`.
+- Dependency bumps: `build(deps): bump media3 to 1.12.0 (1.4.4)`.
 - Never commit build outputs, `local.properties`, keystores or secrets (see `.gitignore`).
 
 ## Licensing

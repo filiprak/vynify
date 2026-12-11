@@ -44,6 +44,21 @@ val releaseKey: ReleaseKey? = run {
     )
 }
 
+/**
+ * Semver from the VERSION file, bumped by every commit (see CLAUDE.md). The versionCode is
+ * derived from it, so a higher version always installs as an update. Keep the formula in step
+ * with update/AppVersion.kt.
+ */
+val appVersion: String = providers.fileContents(rootProject.layout.projectDirectory.file("VERSION"))
+    .asText.get().trim()
+val appVersionCode: Int = run {
+    val parts = Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(appVersion)?.destructured?.toList()
+        ?.map(String::toInt)
+        ?: error("VERSION must be MAJOR.MINOR.PATCH, got '$appVersion'")
+    require(parts[0] <= 2000 && parts[1] <= 999 && parts[2] <= 999) { "VERSION out of range: $appVersion" }
+    parts[0] * 1_000_000 + parts[1] * 1_000 + parts[2]
+}
+
 android {
     namespace = "com.vynify.app"
     compileSdk {
@@ -54,9 +69,8 @@ android {
         applicationId = "com.vynify.app"
         minSdk = 29
         targetSdk = 37
-        // CI passes increasing values so each build installs as an update
-        versionCode = env("VYNIFY_VERSION_CODE")?.toInt() ?: 1
-        versionName = env("VYNIFY_VERSION_NAME") ?: "1.0.0-dev"
+        versionCode = appVersionCode
+        versionName = appVersion
     }
 
     signingConfigs {

@@ -18,13 +18,24 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      # Every run gets a higher versionCode, so new APKs install over old ones
-      VYNIFY_VERSION_CODE: ${{ github.run_number }}
-      VYNIFY_VERSION_NAME: ${{ github.ref_type == 'tag' && github.ref_name || format('1.0.0-{0}', github.run_number) }}
 
     steps:
       - uses: actions/checkout@v7
+
+      # Semver from the VERSION file, bumped by every commit; Gradle derives the versionCode
+      # from it, so a higher version installs over a lower one
+      - name: Read version
+        run: |
+          VERSION=$(tr -d '[:space:]' < VERSION)
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::VERSION must be MAJOR.MINOR.PATCH, got '$VERSION'"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match VERSION $VERSION"
+            exit 1
+          fi
+          echo "VYNIFY_VERSION_NAME=$VERSION" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v6
         with:
@@ -81,13 +92,23 @@ jobs:
 
       # Rolling "latest" release: always holds the newest master build under a fixed URL,
       # https://github.com/<owner>/<repo>/releases/download/latest/vynify.apk
-      # The app's in-app updater (AppUpdater) reads the versionCode from the title
-      # "Latest build (1.0.0-<run>)" and downloads the vynify.apk asset: keep both stable.
+      # The app's in-app updater (AppUpdater) reads the version from the title
+      # "Latest build (1.2.3)" and downloads the vynify.apk asset: keep both stable.
+      # A version that isn't higher than the published one is not published (installs would
+      # not see it as an update).
       - name: Publish rolling latest release
         if: github.event_name == 'push' && github.ref_type == 'branch' && env.SIGNED_WITH_RELEASE_KEY == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          PUBLISHED=$(gh release view latest --json name --jq .name 2>/dev/null | sed -n 's/.*(\([0-9.]*\))$/\1/p')
+          if [ -n "$PUBLISHED" ]; then
+            HIGHEST=$(printf '%s\n' "$PUBLISHED" "$VYNIFY_VERSION_NAME" | sort -V | tail -n1)
+            if [ "$PUBLISHED" = "$VYNIFY_VERSION_NAME" ] || [ "$HIGHEST" != "$VYNIFY_VERSION_NAME" ]; then
+              echo "::warning::VERSION $VYNIFY_VERSION_NAME is not higher than the published $PUBLISHED: bump it (see CLAUDE.md). Not published."
+              exit 0
+            fi
+          fi
           git tag -f latest "$GITHUB_SHA"
           git push -f origin refs/tags/latest
           NOTES="Rolling build of \`${GITHUB_SHA::7}\` (version ${VYNIFY_VERSION_NAME}). Updated on every push to ${GITHUB_REF_NAME}."

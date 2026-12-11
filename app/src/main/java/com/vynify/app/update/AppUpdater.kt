@@ -22,8 +22,8 @@ data class AppUpdate(val versionName: String, val versionCode: Int, val apkUrl: 
 
 /**
  * Self-update from the rolling "latest" GitHub release that CI publishes on every push to master
- * (see .github/workflows/android.yml). The release title carries the version:
- * "Latest build (1.0.0-<run>)", where the CI run number is also the versionCode.
+ * (see .github/workflows/android.yml). The release title carries the semver version:
+ * "Latest build (1.2.3)"; the versionCode is derived from it ([AppVersion]).
  */
 object AppUpdater {
     private const val RELEASE_API = "https://api.github.com/repos/filiprak/vynify/releases/tags/latest"
@@ -90,17 +90,19 @@ object AppUpdater {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
-    private val VERSION_IN_TITLE = Regex("""\(([^()]*?-(\d+))\)\s*$""")
+    private val VERSION_IN_TITLE = Regex("""\(([^()]*)\)\s*$""")
 
     /** Reads version and APK asset from the GitHub release JSON; null if either is missing. */
     internal fun parseRelease(json: String): AppUpdate? {
         val release = JsonParser.`object`().from(json)
-        val match = VERSION_IN_TITLE.find(release.getString("name", "")) ?: return null
+        val versionName = VERSION_IN_TITLE.find(release.getString("name", ""))?.groupValues?.get(1)
+            ?: return null
+        val versionCode = AppVersion.code(versionName) ?: return null
         val asset = release.getArray("assets", JsonArray()).filterIsInstance<JsonObject>()
             .firstOrNull { it.getString("name", "") == APK_NAME } ?: return null
         return AppUpdate(
-            versionName = match.groupValues[1],
-            versionCode = match.groupValues[2].toIntOrNull() ?: return null,
+            versionName = versionName,
+            versionCode = versionCode,
             apkUrl = asset.getString("browser_download_url", null) ?: return null,
             sizeBytes = asset.getLong("size", 0),
         )
