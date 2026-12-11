@@ -2,10 +2,12 @@ package com.vynify.app.engine
 
 import android.net.Uri
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource.HttpDataSourceException
 import androidx.media3.datasource.TransferListener
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.getVisionOsUserAgent
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.isVisionOsStreamingUrl
@@ -19,6 +21,9 @@ import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.isWebS
  *   requested byte range as a `&range=` query parameter instead of a `Range` header.
  * - Requests are POSTs with the body `x\0`, like official clients.
  * - Web-client URLs get Origin/Referer and fetch metadata headers; visionOS URLs get its UA.
+ * - A response that ends before all expected bytes arrived (YouTube sometimes closes it early)
+ *   fails the read instead of looking like the end of the media: the player then retries from
+ *   where it stopped rather than ending the track early and jumping to the next one.
  */
 @UnstableApi
 class YoutubeDataSource private constructor(
@@ -28,6 +33,11 @@ class YoutubeDataSource private constructor(
 ) : DataSource by upstream {
 
     private var requestNumber = 0L
+
+    /** The request being read, and how many bytes it must deliver ([C.LENGTH_UNSET] if unknown). */
+    private var openedSpec: DataSpec? = null
+    private var expectedBytes = C.LENGTH_UNSET.toLong()
+    private var bytesRead = 0L
 
     override fun open(dataSpec: DataSpec): Long {
         val request = rewriteRequest(
@@ -64,7 +74,40 @@ class YoutubeDataSource private constructor(
             .setHttpBody(POST_BODY)
             .setHttpRequestHeaders(headers)
             .build()
-        return upstream.open(rewritten)
+        val opened = upstream.open(rewritten)
+        openedSpec = dataSpec
+        bytesRead = 0
+        expectedBytes = expectedLength(
+            requestedPosition = dataSpec.position,
+            requestedLength = dataSpec.length,
+            contentRange = upstream.responseHeaders.entries
+                .firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }
+                ?.value?.firstOrNull(),
+        )
+        return opened
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        val read = upstream.read(buffer, offset, length)
+        if (read == C.RESULT_END_OF_INPUT) {
+            if (expectedBytes != C.LENGTH_UNSET.toLong() && bytesRead < expectedBytes) {
+                throw HttpDataSourceException(
+                    "Stream ended after $bytesRead of $expectedBytes bytes",
+                    openedSpec ?: DataSpec(Uri.EMPTY),
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                    HttpDataSourceException.TYPE_READ,
+                )
+            }
+        } else {
+            bytesRead += read
+        }
+        return read
+    }
+
+    override fun close() {
+        openedSpec = null
+        expectedBytes = C.LENGTH_UNSET.toLong()
+        upstream.close()
     }
 
     class Factory(
@@ -124,6 +167,18 @@ class YoutubeDataSource private constructor(
                 newUrl += "&range=$position-" + if (length != unset) "${position + length - 1}" else ""
             }
             return RewrittenRequest(newUrl, 0L, unset, consumed)
+        }
+
+        /**
+         * How many bytes a request for [requestedLength] bytes from [requestedPosition] must
+         * deliver: the requested length if bounded, else the rest of the file per the response's
+         * [contentRange] (`bytes start-end/total`); [C.LENGTH_UNSET] if unknown.
+         */
+        fun expectedLength(requestedPosition: Long, requestedLength: Long, contentRange: String?): Long {
+            val unset = C.LENGTH_UNSET.toLong()
+            if (requestedLength != unset) return requestedLength
+            val total = contentRange?.substringAfterLast('/', "")?.trim()?.toLongOrNull() ?: return unset
+            return (total - requestedPosition).takeIf { it >= 0 } ?: unset
         }
 
         const val YOUTUBE_BASE_URL = "https://www.youtube.com"
