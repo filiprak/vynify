@@ -9,12 +9,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,7 +26,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.vynify.app.engine.Album
 import com.vynify.app.engine.Track
-import com.vynify.app.engine.discogs.DiscogsApi
 import com.vynify.app.ui.components.Chip
 import com.vynify.app.ui.components.EmptyState
 import com.vynify.app.ui.components.IconAction
@@ -35,8 +35,7 @@ import com.vynify.app.ui.components.SearchField
 import com.vynify.app.ui.components.TrackRow
 import com.vynify.app.ui.components.PillButton
 import com.vynify.app.ui.components.TabBar
-import com.vynify.app.ui.components.YearRangeField
-import com.vynify.app.ui.state.AdvancedFilters
+import com.vynify.app.settings.Playlist
 import com.vynify.app.ui.state.SearchTab
 import com.vynify.app.ui.state.SearchUiState
 import com.vynify.app.ui.theme.VynifyTheme
@@ -46,13 +45,14 @@ data class SearchActions(
     val onSubmit: () -> Unit,
     val onRetry: () -> Unit,
     val onTabChange: (SearchTab) -> Unit,
-    val onGenreChange: (String?) -> Unit,
-    val onClearYears: () -> Unit,
+    val onOpenFilters: () -> Unit,
     val onLoadMore: () -> Unit,
     val onRetryLoadMore: () -> Unit,
     val onTrackClick: (Track) -> Unit,
     val onAlbumClick: (Album) -> Unit,
-    val onShuffleFavorites: () -> Unit,
+    val onAddToPlaylist: (Track) -> Unit,
+    val onPlaylistClick: (Playlist) -> Unit,
+    val onNewPlaylist: () -> Unit,
     val onOpenSettings: () -> Unit,
 )
 
@@ -60,8 +60,6 @@ data class SearchActions(
 fun SearchScreen(
     state: SearchUiState,
     query: TextFieldState,
-    yearFrom: TextFieldState,
-    yearTo: TextFieldState,
     currentTrack: Track?,
     actions: SearchActions,
     contentPadding: PaddingValues,
@@ -71,8 +69,8 @@ fun SearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val advanced = state.tab == SearchTab.ADVANCED
-    val favorites = state.tab == SearchTab.FAVORITES
-    val needsToken = (advanced || favorites) && !state.hasDiscogsToken
+    val playlists = state.tab == SearchTab.PLAYLISTS
+    val needsToken = advanced && !state.hasDiscogsToken
 
     Column(modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding())) {
         Row(
@@ -95,7 +93,7 @@ fun SearchScreen(
             },
             placeholder = when (state.tab) {
                 SearchTab.ADVANCED -> "Artist, album or keyword"
-                SearchTab.FAVORITES -> "Filter your favorites"
+                SearchTab.PLAYLISTS -> "Find a playlist"
                 SearchTab.SONGS, SearchTab.VIDEOS -> "What do you want to play?"
             },
             modifier = Modifier.padding(horizontal = spacing.screen),
@@ -107,7 +105,7 @@ fun SearchScreen(
             modifier = Modifier.padding(top = spacing.sm),
         )
         if (advanced && state.hasDiscogsToken) {
-            AdvancedFiltersPanel(state.filters, yearFrom, yearTo, actions)
+            FiltersBar(state, actions.onOpenFilters)
         }
 
         Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -115,12 +113,12 @@ fun SearchScreen(
                 needsToken ->
                     EmptyState(
                         "Connect Discogs",
-                        "Advanced search and favorites use the Discogs catalog. Add your personal access token in Settings.",
+                        "Advanced search uses the Discogs catalog. Add your personal access token in Settings.",
                         Modifier.align(Alignment.Center),
                         actionLabel = "Open settings",
                         onAction = actions.onOpenSettings,
                     )
-                favorites -> FavoritesList(state, currentTrack, actions, contentPadding)
+                playlists -> PlaylistList(state, actions, contentPadding)
                 state.error != null && state.isEmpty ->
                     EmptyState(
                         "Couldn't search",
@@ -134,7 +132,7 @@ fun SearchScreen(
                     if (advanced) {
                         EmptyState(
                             "Dig through the crates",
-                            "Pick a genre or a range of years, or type an artist or album.",
+                            "Open Filters to pick a genre, style, format or years, or type an artist or album.",
                             Modifier.align(Alignment.Center),
                         )
                     } else {
@@ -163,49 +161,36 @@ fun SearchScreen(
     }
 }
 
+/** "Filters" button with the number of active filters, and the result order. */
 @Composable
-private fun AdvancedFiltersPanel(
-    filters: AdvancedFilters,
-    yearFrom: TextFieldState,
-    yearTo: TextFieldState,
-    actions: SearchActions,
-) {
+private fun FiltersBar(state: SearchUiState, onOpen: () -> Unit) {
     val spacing = VynifyTheme.spacing
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = spacing.screen),
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-        modifier = Modifier.padding(top = spacing.md),
+    val count = state.filters.activeCount()
+    Row(
+        Modifier.fillMaxWidth().padding(start = spacing.screen, end = spacing.screen, top = spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
-        item {
-            Chip("Any genre", selected = filters.genre == null, onClick = { actions.onGenreChange(null) })
-        }
-        items(DiscogsApi.GENRES) { genre ->
-            Chip(genre, selected = filters.genre == genre, onClick = { actions.onGenreChange(genre) })
-        }
+        Chip(if (count > 0) "Filters · $count" else "Filters", selected = count > 0, onClick = onOpen, icon = Icons.Rounded.Tune)
+        Text(
+            "Sorted by ${state.filters.sort.label.lowercase()}",
+            style = VynifyTheme.type.caption,
+            color = VynifyTheme.colors.textSecondary,
+        )
     }
-    YearRangeField(
-        from = yearFrom,
-        to = yearTo,
-        onClear = actions.onClearYears,
-        modifier = Modifier.padding(start = spacing.screen, end = spacing.xs, top = spacing.sm),
-    )
 }
 
-/** Favorite albums with a shuffle button; albums open like search results. */
+/** The user's playlists, with a button to start a new one. */
 @Composable
-private fun FavoritesList(
-    state: SearchUiState,
-    currentTrack: Track?,
-    actions: SearchActions,
-    contentPadding: PaddingValues,
-) {
+private fun PlaylistList(state: SearchUiState, actions: SearchActions, contentPadding: PaddingValues) {
     val spacing = VynifyTheme.spacing
-    val colors = VynifyTheme.colors
-    if (state.favoriteIds.isEmpty()) {
+    if (!state.hasPlaylists) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             EmptyState(
-                "No favorites yet",
-                "Open an album from Advanced search and tap the heart to keep it here.",
+                "No playlists yet",
+                "Create one, then add songs with the + button on any result, or whole albums from Advanced search.",
+                actionLabel = "New playlist",
+                onAction = actions.onNewPlaylist,
             )
         }
         return
@@ -214,35 +199,24 @@ private fun FavoritesList(
         contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + spacing.sm),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(key = "shuffle") {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = spacing.screen, vertical = spacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.md),
-            ) {
-                PillButton(
-                    if (state.shuffleLoading) "Picking a track…" else "Shuffle play",
-                    onClick = actions.onShuffleFavorites,
-                    enabled = !state.shuffleLoading,
-                )
-                val count = state.favoriteIds.size
-                Text(
-                    "Random tracks from $count ${if (count == 1) "album" else "albums"}",
-                    style = VynifyTheme.type.caption,
-                    color = colors.textSecondary,
-                )
-            }
-            state.shuffleError?.let {
-                Text(
-                    it,
-                    style = VynifyTheme.type.bodySmall,
-                    color = colors.error,
-                    modifier = Modifier.padding(horizontal = spacing.screen),
-                )
-            }
+        item(key = "new") {
+            PillButton(
+                "New playlist",
+                onClick = actions.onNewPlaylist,
+                primary = false,
+                modifier = Modifier.padding(horizontal = spacing.screen, vertical = spacing.md),
+            )
         }
-        items(state.favorites, key = { it.id }) { album ->
-            AlbumRow(album, currentTrack, onClick = { actions.onAlbumClick(album) })
+        items(state.playlists, key = { it.id }) { playlist ->
+            val count = playlist.tracks.size
+            TrackRow(
+                title = playlist.name,
+                subtitle = "Playlist • $count ${if (count == 1) "song" else "songs"}",
+                durationSec = 0,
+                artworkUrl = playlist.tracks.firstNotNullOfOrNull { it.thumbnailUrl },
+                isCurrent = false,
+                onClick = { actions.onPlaylistClick(playlist) },
+            )
         }
     }
 }
@@ -297,6 +271,7 @@ private fun ResultList(
                         onRowClick()
                         actions.onTrackClick(track)
                     },
+                    trailing = { AddToPlaylistAction { actions.onAddToPlaylist(track) } },
                 )
             }
         }
@@ -306,4 +281,15 @@ private fun ResultList(
             }
         }
     }
+}
+
+/** The + action on a track row. */
+@Composable
+internal fun AddToPlaylistAction(onClick: () -> Unit) {
+    IconAction(
+        Icons.AutoMirrored.Rounded.PlaylistAdd,
+        "Add to playlist",
+        onClick,
+        size = VynifyTheme.sizes.iconSmall,
+    )
 }

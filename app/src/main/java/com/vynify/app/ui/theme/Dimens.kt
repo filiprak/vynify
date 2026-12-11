@@ -52,6 +52,8 @@ data class VynifySizes(
     val tabIndicator: Dp = 3.dp,
     val divider: Dp = 1.dp,
     val yearFieldWidth: Dp = 96.dp,
+    /** Tallest the playlist list in the "Add to" dialog grows before it scrolls. */
+    val dialogList: Dp = 320.dp,
     /** How far Now Playing must be dragged down before it closes. */
     val dismissDrag: Dp = 120.dp,
 )

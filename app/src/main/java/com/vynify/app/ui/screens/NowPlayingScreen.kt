@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Repeat
@@ -54,6 +55,7 @@ fun NowPlayingScreen(
     onSeek: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
     onToggleLoop: () -> Unit,
+    onAddToPlaylist: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val track = state.track ?: return
@@ -94,6 +96,7 @@ fun NowPlayingScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f),
             )
+            IconAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to playlist", onAddToPlaylist)
             IconAction(
                 Icons.Rounded.Repeat,
                 if (state.loop) "Loop results: on" else "Loop results: off",

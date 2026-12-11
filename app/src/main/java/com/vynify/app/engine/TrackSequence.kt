@@ -72,14 +72,24 @@ class AlbumSequence(
     }
 }
 
+/** A playlist in order. Reads the playlist on every step, so edits take effect right away. */
+class PlaylistSequence(private val tracks: () -> List<Track>) : TrackSequence {
+    override suspend fun first(): Track? = tracks().firstOrNull()
+
+    override suspend fun after(track: Track): Track? {
+        val list = tracks()
+        val index = list.indexOfFirst { it.id == track.id }
+        return if (index >= 0) list.getOrNull(index + 1) else null
+    }
+}
+
 /**
- * Favorites shuffle: every track is a random track from a random favorite album, avoiding the
- * recently played ones. Never ends while there are favorites, so looping doesn't apply.
+ * Playlist shuffle: every track is a random one from the playlist, avoiding the recently played
+ * ones. Never ends while there are other tracks, so looping doesn't apply.
  */
 class ShuffleSequence(
-    /** Read on every pick, so adding or removing a favorite takes effect right away. */
-    private val albums: () -> List<Album>,
-    private val tracklist: suspend (Album) -> List<Track>,
+    /** Read on every pick, so adding or removing a track takes effect right away. */
+    private val tracks: () -> List<Track>,
     private val random: Random = Random.Default,
 ) : TrackSequence {
     private val recent = ArrayDeque<String>()
@@ -88,43 +98,22 @@ class ShuffleSequence(
 
     override suspend fun after(track: Track): Track? = pick(current = track)
 
-    private suspend fun pick(current: Track?): Track? {
-        val pool = albums()
-        if (pool.isEmpty()) return null
-        var fallback: Track? = null
-        repeat(MAX_TRIES) {
-            val tracks = tracksOf(pool.random(random))
-            if (tracks.isEmpty()) return@repeat
-            val candidate = tracks.random(random)
-            if (candidate.id == current?.id) return@repeat
-            if (!isRecent(candidate.id)) return candidate.also(::remember)
-            if (fallback == null) fallback = candidate
-        }
+    private fun pick(current: Track?): Track? = synchronized(recent) {
+        val others = tracks().filter { it.id != current?.id }
         // Few tracks to choose from: a recent one is fine, just not the same one again
-        return fallback?.also(::remember)
-    }
-
-    private fun isRecent(id: String) = synchronized(recent) { id in recent }
-
-    private fun remember(track: Track) = synchronized(recent) {
-        recent.remove(track.id)
-        recent.addLast(track.id)
-        while (recent.size > RECENT_SIZE) recent.removeFirst()
-    }
-
-    private suspend fun tracksOf(album: Album): List<Track> = try {
-        tracklist(album)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        emptyList()
+        val pool = others.filter { it.id !in recent }.ifEmpty { others }
+        val choice = pool.randomOrNull(random) ?: return null
+        recent.remove(choice.id)
+        recent.addLast(choice.id)
+        // Remember most of the playlist, so a short one still cycles through all of its tracks
+        val memory = minOf(RECENT_SIZE, others.size)
+        while (recent.size > memory) recent.removeFirst()
+        choice
     }
 
     private companion object {
-        /** Random picks per step; each may fetch a tracklist (cached afterwards). */
-        const val MAX_TRIES = 12
         /** Tracks not repeated for this many picks, when there are enough to choose from. */
-        const val RECENT_SIZE = 25
+        const val RECENT_SIZE = 50
     }
 }
 

@@ -103,42 +103,55 @@ class TrackSequenceTest {
     }
 
     @Test
-    fun shuffleNeverRepeatsTheCurrentTrackAndAvoidsRecentOnes() = runBlocking {
-        val albums = listOf(album("a"), album("b"), album("empty"))
-        val tracklists = mapOf(
-            "a" to (1..10).map { track("a:$it", "a") },
-            "b" to (1..10).map { track("b:$it", "b") },
-            "empty" to emptyList(),
-        )
-        val sequence = ShuffleSequence({ albums }, { tracklists.getValue(it.id) }, Random(42))
+    fun shuffleCyclesThroughThePlaylistBeforeRepeating() = runBlocking {
+        val tracks = (1..20).map { track("t$it") }
+        val sequence = ShuffleSequence({ tracks }, Random(42))
         var current = sequence.first()!!
         val played = mutableListOf(current.id)
-        repeat(15) {
+        repeat(19) {
             current = sequence.after(current)!!
             played += current.id
         }
-        // 20 tracks and a memory of 25: with this seed, the first 16 picks are all different
-        assertEquals(played.size, played.toSet().size)
-        assertTrue(played.all { it.startsWith("a:") || it.startsWith("b:") })
+        assertEquals(tracks.map { it.id }.toSet(), played.toSet())
+        // ...and then goes on without ending or repeating the current track
+        repeat(30) {
+            val next = sequence.after(current)!!
+            assertTrue(next.id != current.id)
+            current = next
+        }
     }
 
     @Test
-    fun shuffleWithASingleTrackRepeatsIt() = runBlocking {
-        val only = track("a:1", "a")
-        val sequence = ShuffleSequence({ listOf(album("a")) }, { listOf(only) }, Random(1))
-        assertEquals("a:1", sequence.first()?.id)
+    fun shuffleWithASingleTrackEnds() = runBlocking {
+        val only = track("a")
+        val sequence = ShuffleSequence({ listOf(only) }, Random(1))
+        assertEquals("a", sequence.first()?.id)
         // Nothing else to pick: the shuffle ends (loop restarts it from first())
         assertNull(sequence.after(only))
     }
 
     @Test
-    fun shuffleFollowsFavoriteChanges() = runBlocking {
-        var albums = listOf(album("a"))
-        val sequence = ShuffleSequence({ albums }, { a -> listOf(track("${a.id}:1", a.id), track("${a.id}:2", a.id)) }, Random(7))
-        assertEquals("a", sequence.first()?.albumId)
-        albums = listOf(album("b"))
-        assertEquals("b", sequence.after(track("a:1", "a"))?.albumId)
-        albums = emptyList()
-        assertNull(sequence.after(track("b:1", "b")))
+    fun shuffleFollowsPlaylistEdits() = runBlocking {
+        var tracks = listOf(track("a"), track("b"))
+        val sequence = ShuffleSequence({ tracks }, Random(7))
+        val first = sequence.first()!!
+        tracks = listOf(first, track("c"))
+        assertEquals("c", sequence.after(first)?.id)
+        tracks = emptyList()
+        assertNull(sequence.after(track("c")))
+    }
+
+    @Test
+    fun playlistPlaysInOrderAndFollowsRemovals() = runBlocking {
+        var tracks = listOf(track("a"), track("b"), track("c"))
+        val sequence = PlaylistSequence { tracks }
+        assertEquals("a", sequence.first()?.id)
+        assertEquals("b", sequence.after(track("a"))?.id)
+        tracks = listOf(track("a"), track("c"))
+        assertEquals("c", sequence.after(track("a"))?.id)
+        assertNull(sequence.after(track("c")))
+        assertEquals("a", sequence.next(track("c"), loop = true)?.id)
+        // The playing track was removed: nothing to continue from
+        assertNull(sequence.after(track("b")))
     }
 }

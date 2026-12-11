@@ -13,7 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import com.vynify.app.ui.theme.VynifyTheme
 
-/** One search result: artwork, title, "Kind • Artist", duration. Title turns accent when playing. */
+/**
+ * One search result: artwork, title, "Kind • Artist", duration and an optional [trailing]
+ * action (add to / remove from a playlist). Title turns accent when playing.
+ */
 @Composable
 fun TrackRow(
     title: String,
@@ -23,6 +26,7 @@ fun TrackRow(
     isCurrent: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = VynifyTheme.colors
     val spacing = VynifyTheme.spacing
@@ -30,7 +34,7 @@ fun TrackRow(
         modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = spacing.screen, vertical = spacing.sm),
+            .padding(start = spacing.screen, end = if (trailing != null) spacing.xs else spacing.screen, top = spacing.sm, bottom = spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
@@ -54,5 +58,6 @@ fun TrackRow(
         if (durationSec > 0) {
             Text(formatDuration(durationSec), style = VynifyTheme.type.caption, color = colors.textTertiary)
         }
+        trailing?.invoke()
     }
 }

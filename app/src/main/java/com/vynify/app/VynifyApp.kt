@@ -8,9 +8,13 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.vynify.app.engine.DownloaderImpl
 import com.vynify.app.engine.potoken.PoTokenProviderImpl
-import com.vynify.app.settings.FavoritesStore
+import com.vynify.app.settings.FavoritesMigration
+import com.vynify.app.settings.FiltersStore
+import com.vynify.app.settings.PlaylistStore
 import com.vynify.app.settings.SettingsStore
 import java.util.Locale
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
@@ -22,7 +26,9 @@ class VynifyApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         instance = this
         SettingsStore.init(this)
-        FavoritesStore.init(this)
+        FiltersStore.init(this)
+        PlaylistStore.init(this)
+        FavoritesMigration.init(this)
 
         val locale = Locale.getDefault()
         val downloader = DownloaderImpl.init()
@@ -33,6 +39,11 @@ class VynifyApp : Application(), SingletonImageLoader.Factory {
         )
         // Needed so YouTube serves playable stream URLs
         YoutubeStreamExtractor.setPoTokenProvider(PoTokenProviderImpl)
+
+        // Old favorite albums become a playlist once their tracklists can be fetched
+        MainScope().launch {
+            SettingsStore.discogsToken.collect { FavoritesMigration.run() }
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)

@@ -1,0 +1,48 @@
+package com.vynify.app.engine.discogs
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DiscogsQueryTest {
+    @Test
+    fun sendsEveryFilterAndTheOrder() {
+        val filters = DiscogsFilters(genre = "Rock", format = "Vinyl", sort = DiscogsSort.OLDEST)
+            .withText(DiscogsTextFilter.STYLE, " Grunge ")
+            .withText(DiscogsTextFilter.CATNO, "DGCD-24425")
+        val params = DiscogsQuery(" nirvana ", filters, 1990..1999).params()
+        assertEquals(
+            listOf(
+                "q" to "nirvana", "genre" to "Rock", "format" to "Vinyl", "year" to "1990-1999",
+                "style" to "Grunge", "catno" to "DGCD-24425", "sort" to "year", "sort_order" to "asc",
+            ),
+            params,
+        )
+    }
+
+    @Test
+    fun singleYearAndBestMatchOrder() {
+        val params = DiscogsQuery("", DiscogsFilters(sort = DiscogsSort.RELEVANCE), 1977..1977).params()
+        assertEquals(listOf("year" to "1977"), params)
+    }
+
+    @Test
+    fun blankTextClearsAFilter() {
+        val filters = DiscogsFilters().withText(DiscogsTextFilter.LABEL, "Sub Pop").withText(DiscogsTextFilter.LABEL, "  ")
+        assertTrue(filters.text.isEmpty())
+        assertEquals(0, filters.activeCount())
+    }
+
+    @Test
+    fun orderAloneIsNothingToSearchFor() {
+        assertTrue(DiscogsQuery(" ", DiscogsFilters(sort = DiscogsSort.NEWEST), null).isBlank)
+        assertFalse(DiscogsQuery("", DiscogsFilters().withText(DiscogsTextFilter.COUNTRY, "Japan"), null).isBlank)
+        assertFalse(DiscogsQuery("", DiscogsFilters(format = "CD"), null).isBlank)
+    }
+
+    @Test
+    fun countsYearsAsOneFilter() {
+        assertEquals(3, DiscogsFilters(genre = "Jazz", yearFrom = "1960", yearTo = "1969").withText(DiscogsTextFilter.ARTIST, "Davis").activeCount())
+    }
+}

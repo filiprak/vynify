@@ -27,8 +27,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vynify.app.engine.Track
+import com.vynify.app.settings.Playlist
 import com.vynify.app.ui.state.AlbumUiState
+import com.vynify.app.ui.components.Notice
 import com.vynify.app.ui.state.PlayerViewModel
+import com.vynify.app.ui.state.PlaylistsViewModel
 import com.vynify.app.ui.state.SearchViewModel
 import com.vynify.app.ui.state.SettingsViewModel
 import com.vynify.app.ui.theme.VynifyTheme
@@ -37,17 +40,27 @@ import com.vynify.app.ui.theme.VynifyTheme
 fun AppRoot(
     searchViewModel: SearchViewModel = viewModel(),
     playerViewModel: PlayerViewModel = viewModel(),
+    playlistsViewModel: PlaylistsViewModel = viewModel(),
 ) {
     val search by searchViewModel.state.collectAsStateWithLifecycle()
     val player by playerViewModel.state.collectAsStateWithLifecycle()
+    val playlists by playlistsViewModel.state.collectAsStateWithLifecycle()
     var expanded by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var filtersOpen by rememberSaveable { mutableStateOf(false) }
     val hasTrack = player.track != null
-    // Last opened album; plain holder (not state), only read during the exit animation
+    // Last opened album / playlist; plain holders (not state), only read during the exit animation
     val lastAlbum = remember { arrayOfNulls<AlbumUiState>(1) }
+    val lastPlaylist = remember { arrayOfNulls<Playlist>(1) }
+    val closeFilters = {
+        filtersOpen = false
+        searchViewModel.applyFilters()
+    }
 
-    // The most recently declared enabled handler wins: Now Playing, then Settings, then the album
+    // The most recently declared enabled handler wins: Now Playing, then Settings, then the rest
     BackHandler(enabled = search.album != null) { searchViewModel.closeAlbum() }
+    BackHandler(enabled = playlists.opened != null) { playlistsViewModel.close() }
+    BackHandler(enabled = filtersOpen) { closeFilters() }
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
     BackHandler(enabled = expanded) { expanded = false }
 
@@ -59,25 +72,25 @@ fun AppRoot(
         bottom = insets.calculateBottomPadding() + miniPlayerSpace,
     )
     val play = { track: Track -> playerViewModel.play(track, searchViewModel.sequenceFor(track)) }
+    val addOne = { track: Track -> playlistsViewModel.addToPlaylist(listOf(track)) }
 
     Box(Modifier.fillMaxSize().background(VynifyTheme.colors.background)) {
         SearchScreen(
             state = search,
             query = searchViewModel.query,
-            yearFrom = searchViewModel.yearFrom,
-            yearTo = searchViewModel.yearTo,
             currentTrack = player.track,
             actions = SearchActions(
                 onSubmit = searchViewModel::submit,
                 onRetry = searchViewModel::retry,
                 onTabChange = searchViewModel::onTabChange,
-                onGenreChange = searchViewModel::onGenreChange,
-                onClearYears = searchViewModel::clearYears,
+                onOpenFilters = { filtersOpen = true },
                 onLoadMore = searchViewModel::loadMore,
                 onRetryLoadMore = searchViewModel::retryLoadMore,
                 onTrackClick = play,
                 onAlbumClick = searchViewModel::openAlbum,
-                onShuffleFavorites = { searchViewModel.shuffleFavorites(playerViewModel::play) },
+                onAddToPlaylist = addOne,
+                onPlaylistClick = playlistsViewModel::open,
+                onNewPlaylist = { playlistsViewModel.newPlaylist() },
                 onOpenSettings = { settingsOpen = true },
             ),
             contentPadding = contentPadding,
@@ -93,11 +106,32 @@ fun AppRoot(
             AlbumScreen(
                 state = album,
                 currentTrack = player.track,
-                isFavorite = album.album.id in search.favoriteIds,
-                onToggleFavorite = { searchViewModel.toggleFavorite(album.album) },
+                onAddAlbum = { playlistsViewModel.addToPlaylist(album.tracks) },
+                onAddTrack = addOne,
                 onBack = searchViewModel::closeAlbum,
                 onRetry = searchViewModel::retryAlbum,
                 onTrackClick = play,
+                contentPadding = contentPadding,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = playlists.opened != null,
+            enter = slideInHorizontally { it },
+            exit = slideOutHorizontally { it },
+        ) {
+            val playlist = playlists.opened?.also { lastPlaylist[0] = it } ?: lastPlaylist[0] ?: return@AnimatedVisibility
+            PlaylistScreen(
+                playlist = playlist,
+                currentTrack = player.track,
+                actions = PlaylistActions(
+                    onBack = playlistsViewModel::close,
+                    onPlay = { track -> playerViewModel.play(track, playlistsViewModel.sequence(playlist)) },
+                    onShuffle = { playlistsViewModel.shuffle(playlist, playerViewModel::play) },
+                    onRemove = { track -> playlistsViewModel.removeTrack(playlist, track) },
+                    onRename = { playlistsViewModel.rename(playlist) },
+                    onDelete = { playlistsViewModel.delete(playlist) },
+                ),
                 contentPadding = contentPadding,
             )
         }
@@ -111,6 +145,27 @@ fun AppRoot(
                 .navigationBarsPadding()
                 .padding(bottom = spacing.sm),
         )
+
+        AnimatedVisibility(
+            visible = filtersOpen,
+            enter = slideInHorizontally { it },
+            exit = slideOutHorizontally { it },
+        ) {
+            FiltersScreen(
+                filters = search.filters,
+                yearFrom = searchViewModel.yearFrom,
+                yearTo = searchViewModel.yearTo,
+                textFilters = searchViewModel.textFilters,
+                actions = FilterActions(
+                    onGenreChange = searchViewModel::onGenreChange,
+                    onFormatChange = searchViewModel::onFormatChange,
+                    onSortChange = searchViewModel::onSortChange,
+                    onClearYears = searchViewModel::clearYears,
+                    onReset = searchViewModel::resetFilters,
+                    onClose = closeFilters,
+                ),
+            )
+        }
 
         AnimatedVisibility(
             visible = settingsOpen,
@@ -143,7 +198,31 @@ fun AppRoot(
                 onSeek = playerViewModel::seekTo,
                 onSeekBy = playerViewModel::seekBy,
                 onToggleLoop = playerViewModel::toggleLoop,
+                onAddToPlaylist = { player.track?.let(addOne) },
             )
         }
+
+        playlists.notice?.let {
+            Notice(
+                it,
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = miniPlayerSpace + spacing.lg),
+            )
+        }
+
+        PlaylistDialogs(
+            dialog = playlists.dialog,
+            playlists = playlists.playlists,
+            name = playlistsViewModel.name,
+            actions = PlaylistDialogActions(
+                onPick = playlistsViewModel::pick,
+                onNew = { playlistsViewModel.newPlaylist(it.tracks) },
+                onConfirmName = playlistsViewModel::confirmName,
+                onConfirmDelete = playlistsViewModel::confirmDelete,
+                onDismiss = playlistsViewModel::dismissDialog,
+            ),
+        )
     }
 }

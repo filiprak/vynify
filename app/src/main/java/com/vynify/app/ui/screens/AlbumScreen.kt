@@ -14,8 +14,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,13 +29,13 @@ import com.vynify.app.ui.components.TrackRow
 import com.vynify.app.ui.state.AlbumUiState
 import com.vynify.app.ui.theme.VynifyTheme
 
-/** A Discogs album opened from the Advanced results or favorites: cover, details, tracklist, heart. */
+/** A Discogs album opened from the Advanced results: cover, details, tracklist, add to a playlist. */
 @Composable
 fun AlbumScreen(
     state: AlbumUiState,
     currentTrack: Track?,
-    isFavorite: Boolean,
-    onToggleFavorite: () -> Unit,
+    onAddAlbum: () -> Unit,
+    onAddTrack: (Track) -> Unit,
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onTrackClick: (Track) -> Unit,
@@ -55,12 +54,9 @@ fun AlbumScreen(
             .statusBarsPadding(),
     ) {
         TopBar(album.title, onBack) {
-            IconAction(
-                if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                if (isFavorite) "Remove from favorites" else "Add to favorites",
-                onToggleFavorite,
-                selected = isFavorite,
-            )
+            if (state.tracks.isNotEmpty()) {
+                IconAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add album to playlist", onAddAlbum)
+            }
         }
         LazyColumn(
             contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + spacing.sm),
@@ -120,6 +116,7 @@ fun AlbumScreen(
                         artworkUrl = track.thumbnailUrl,
                         isCurrent = track.id == currentTrack?.id,
                         onClick = { onTrackClick(track) },
+                        trailing = { AddToPlaylistAction { onAddTrack(track) } },
                     )
                 }
             }

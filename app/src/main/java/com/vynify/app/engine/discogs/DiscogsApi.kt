@@ -18,23 +18,14 @@ class DiscogsAuthException(message: String) : IOException(message)
 /** Discogs allows 60 requests a minute per IP. */
 class DiscogsRateLimitException : IOException("Discogs rate limit reached")
 
-/** Search filters of the Advanced tab. */
-data class DiscogsQuery(val text: String, val genre: String?, val years: IntRange?)
-
 /**
  * Discogs database search, authenticated with the user's personal access token
- * (Settings). Searches master releases, so each album appears once, most collected first.
+ * (Settings). Searches master releases, so each album appears once.
  */
 object DiscogsApi {
     private const val BASE = "https://api.discogs.com"
     private const val PAGE_SIZE = 30
     private const val MAX_RESULTS = 10_000
-
-    /** Discogs' top-level genres, as its `genre` filter expects them. */
-    val GENRES = listOf(
-        "Rock", "Electronic", "Pop", "Hip Hop", "Funk / Soul", "Jazz", "Blues", "Reggae", "Latin",
-        "Folk, World, & Country", "Classical", "Stage & Screen", "Brass & Military", "Children's",
-    )
 
     private val tracklists = object : LinkedHashMap<String, List<Track>>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Track>>?) = size > 32
@@ -42,14 +33,8 @@ object DiscogsApi {
 
     suspend fun search(query: DiscogsQuery, page: Int): Page<Album> {
         val url = "$BASE/database/search".toHttpUrl().newBuilder().apply {
-            if (query.text.isNotBlank()) addQueryParameter("q", query.text)
-            query.genre?.let { addQueryParameter("genre", it) }
-            query.years?.let {
-                addQueryParameter("year", if (it.first == it.last) "${it.first}" else "${it.first}-${it.last}")
-            }
+            query.params().forEach { (name, value) -> addQueryParameter(name, value) }
             addQueryParameter("type", "master")
-            addQueryParameter("sort", "have")
-            addQueryParameter("sort_order", "desc")
             addQueryParameter("per_page", PAGE_SIZE.toString())
             addQueryParameter("page", page.toString())
         }.build().toString()
