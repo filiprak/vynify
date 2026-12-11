@@ -1,9 +1,11 @@
 package com.vynify.app.engine
 
 import java.io.IOException
+import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TrackSequenceTest {
@@ -98,5 +100,45 @@ class TrackSequenceTest {
         list.loadMore()
         list.loadMore()
         assertEquals(listOf("a", "b", "c"), list.items.map { it.id })
+    }
+
+    @Test
+    fun shuffleNeverRepeatsTheCurrentTrackAndAvoidsRecentOnes() = runBlocking {
+        val albums = listOf(album("a"), album("b"), album("empty"))
+        val tracklists = mapOf(
+            "a" to (1..10).map { track("a:$it", "a") },
+            "b" to (1..10).map { track("b:$it", "b") },
+            "empty" to emptyList(),
+        )
+        val sequence = ShuffleSequence({ albums }, { tracklists.getValue(it.id) }, Random(42))
+        var current = sequence.first()!!
+        val played = mutableListOf(current.id)
+        repeat(15) {
+            current = sequence.after(current)!!
+            played += current.id
+        }
+        // 20 tracks and a memory of 25: with this seed, the first 16 picks are all different
+        assertEquals(played.size, played.toSet().size)
+        assertTrue(played.all { it.startsWith("a:") || it.startsWith("b:") })
+    }
+
+    @Test
+    fun shuffleWithASingleTrackRepeatsIt() = runBlocking {
+        val only = track("a:1", "a")
+        val sequence = ShuffleSequence({ listOf(album("a")) }, { listOf(only) }, Random(1))
+        assertEquals("a:1", sequence.first()?.id)
+        // Nothing else to pick: the shuffle ends (loop restarts it from first())
+        assertNull(sequence.after(only))
+    }
+
+    @Test
+    fun shuffleFollowsFavoriteChanges() = runBlocking {
+        var albums = listOf(album("a"))
+        val sequence = ShuffleSequence({ albums }, { a -> listOf(track("${a.id}:1", a.id), track("${a.id}:2", a.id)) }, Random(7))
+        assertEquals("a", sequence.first()?.albumId)
+        albums = listOf(album("b"))
+        assertEquals("b", sequence.after(track("a:1", "a"))?.albumId)
+        albums = emptyList()
+        assertNull(sequence.after(track("b:1", "b")))
     }
 }

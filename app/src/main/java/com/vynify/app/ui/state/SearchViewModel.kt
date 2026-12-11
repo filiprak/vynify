@@ -1,6 +1,7 @@
 package com.vynify.app.ui.state
 
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,6 +13,7 @@ import com.vynify.app.engine.NoMatchException
 import com.vynify.app.engine.Origin
 import com.vynify.app.engine.Page
 import com.vynify.app.engine.PagedList
+import com.vynify.app.engine.ShuffleSequence
 import com.vynify.app.engine.Source
 import com.vynify.app.engine.Track
 import com.vynify.app.engine.TrackSequence
@@ -19,6 +21,8 @@ import com.vynify.app.engine.discogs.DiscogsApi
 import com.vynify.app.engine.discogs.DiscogsAuthException
 import com.vynify.app.engine.discogs.DiscogsQuery
 import com.vynify.app.engine.discogs.DiscogsRateLimitException
+import com.vynify.app.engine.discogs.YearInput
+import com.vynify.app.settings.FavoritesStore
 import com.vynify.app.settings.SettingsStore
 import java.time.Year
 import kotlinx.coroutines.CancellationException
@@ -27,6 +31,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -37,21 +43,11 @@ enum class SearchTab(val label: String) {
     SONGS("Songs"),
     VIDEOS("Videos"),
     ADVANCED("Advanced"),
+    FAVORITES("Favorites"),
 }
 
-/** Advanced (Discogs) filters. A year range spanning the whole slider means "any year". */
-data class AdvancedFilters(
-    val genre: String? = null,
-    val fromYear: Int = MIN_YEAR,
-    val toYear: Int = MAX_YEAR,
-) {
-    val years: IntRange? get() = if (fromYear == MIN_YEAR && toYear == MAX_YEAR) null else fromYear..toYear
-
-    companion object {
-        const val MIN_YEAR = 1940
-        val MAX_YEAR: Int = Year.now().value
-    }
-}
+/** Advanced (Discogs) filters; null means any. */
+data class AdvancedFilters(val genre: String? = null, val years: IntRange? = null)
 
 data class AlbumUiState(
     val album: Album,
@@ -75,8 +71,14 @@ data class SearchUiState(
     /** Describes the search the results belong to, or null before the first search. */
     val searchedLabel: String? = null,
     val hasDiscogsToken: Boolean = false,
-    /** The album opened from the Advanced results. */
+    /** The album opened from the Advanced results or favorites. */
     val album: AlbumUiState? = null,
+    /** Favorite albums matching the search field. */
+    val favorites: List<Album> = emptyList(),
+    val favoriteIds: Set<String> = emptySet(),
+    /** Picking the first track of a favorites shuffle. */
+    val shuffleLoading: Boolean = false,
+    val shuffleError: String? = null,
 ) {
     val isEmpty: Boolean get() = if (tab == SearchTab.ADVANCED) albums.isEmpty() else tracks.isEmpty()
 }
@@ -88,9 +90,14 @@ class SearchViewModel : ViewModel() {
     /** Text of the search field; owned here so it survives configuration changes. */
     val query = TextFieldState()
 
+    /** Advanced year filter fields; either may be left empty. */
+    val yearFrom = TextFieldState()
+    val yearTo = TextFieldState()
+
     private var searchJob: Job? = null
     private var loadMoreJob: Job? = null
     private var albumJob: Job? = null
+    private var shuffleJob: Job? = null
 
     /** The current search's results, shared with the playback queue for auto-next. */
     private var trackList: PagedList<Track>? = null
@@ -108,6 +115,28 @@ class SearchViewModel : ViewModel() {
                     // Discogs allows 60 requests a minute, so wait a little longer there
                     search(debounceMs = if (_state.value.tab == SearchTab.ADVANCED) 800 else 450)
                 }
+        }
+        // Year fields: search once both hold whole years (or are empty)
+        viewModelScope.launch {
+            snapshotFlow { YearInput.parse(yearFrom.text.toString(), yearTo.text.toString(), Year.now().value) }
+                .filterIsInstance<YearInput.Valid>()
+                .map { it.years }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { years ->
+                    _state.update { it.copy(filters = it.filters.copy(years = years)) }
+                    search(debounceMs = 600)
+                }
+        }
+        // Favorites, filtered by the search field
+        viewModelScope.launch {
+            combine(FavoritesStore.albums, snapshotFlow { query.text.toString().trim() }) { albums, text ->
+                albums to albums.filter {
+                    text.isEmpty() || it.title.contains(text, ignoreCase = true) || it.artist.contains(text, ignoreCase = true)
+                }
+            }.collect { (all, shown) ->
+                _state.update { it.copy(favorites = shown, favoriteIds = all.mapTo(HashSet()) { a -> a.id }) }
+            }
         }
         viewModelScope.launch {
             SettingsStore.discogsToken.map { it.isNotBlank() }.distinctUntilChanged().drop(1).collect { has ->
@@ -128,11 +157,32 @@ class SearchViewModel : ViewModel() {
         search(debounceMs = 0)
     }
 
-    /** Moves the year slider; the search runs on [onYearsChosen], when the drag ends. */
-    fun onYearsChange(from: Int, to: Int) =
-        _state.update { it.copy(filters = it.filters.copy(fromYear = from, toYear = to)) }
+    /** Clears both year fields: any year. */
+    fun clearYears() {
+        yearFrom.clearText()
+        yearTo.clearText()
+    }
 
-    fun onYearsChosen() = search(debounceMs = 0)
+    fun toggleFavorite(album: Album) = FavoritesStore.toggle(album)
+
+    /** Starts a favorites shuffle; [play] receives the first track and the shuffle sequence. */
+    fun shuffleFavorites(play: (Track, TrackSequence) -> Unit) {
+        if (_state.value.shuffleLoading) return
+        val sequence = ShuffleSequence({ FavoritesStore.albums.value }, DiscogsApi::tracklist)
+        shuffleJob = viewModelScope.launch {
+            _state.update { it.copy(shuffleLoading = true, shuffleError = null) }
+            try {
+                val first = sequence.first()
+                if (first == null) {
+                    _state.update { it.copy(shuffleError = "Couldn't load tracks from your favorites. Try again.") }
+                } else {
+                    play(first, sequence)
+                }
+            } finally {
+                _state.update { it.copy(shuffleLoading = false) }
+            }
+        }
+    }
 
     fun submit() = search(debounceMs = 0)
 
@@ -154,10 +204,11 @@ class SearchViewModel : ViewModel() {
                 )
             }
         }
+        if (tab == SearchTab.FAVORITES) return reset(null) // filtered locally, see init
         val idle = when (tab) {
             SearchTab.ADVANCED -> !_state.value.hasDiscogsToken ||
                 (text.isEmpty() && filters.genre == null && filters.years == null)
-            else -> text.isEmpty()
+            SearchTab.SONGS, SearchTab.VIDEOS, SearchTab.FAVORITES -> text.isEmpty()
         }
         if (idle) return reset(null)
 
@@ -170,7 +221,7 @@ class SearchViewModel : ViewModel() {
                     filters.genre,
                     filters.years?.let { if (it.first == it.last) "${it.first}" else "${it.first}–${it.last}" },
                 ).joinToString(" · ")
-                else -> "“$text”"
+                SearchTab.SONGS, SearchTab.VIDEOS, SearchTab.FAVORITES -> "“$text”"
             }
             try {
                 if (tab == SearchTab.ADVANCED) {
@@ -225,7 +276,13 @@ class SearchViewModel : ViewModel() {
 
     fun openAlbum(album: Album) {
         albumJob?.cancel()
-        openedFrom = albumList
+        // Playing on from an album continues through the list it was opened from
+        openedFrom = if (_state.value.tab == SearchTab.FAVORITES) {
+            val favorites = _state.value.favorites
+            PagedList(Album::id) { Page(favorites, hasMore = false) }
+        } else {
+            albumList
+        }
         _state.update { it.copy(album = AlbumUiState(album)) }
         albumJob = viewModelScope.launch {
             try {

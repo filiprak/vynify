@@ -49,6 +49,10 @@ data class VynifySizes(
     val progressThin: Dp = 2.dp,
     val progressStroke: Dp = 2.dp,
     val albumArtwork: Dp = 160.dp,
+    val tabIndicator: Dp = 3.dp,
+    val divider: Dp = 1.dp,
+    val smallInputHeight: Dp = 40.dp,
+    val yearFieldWidth: Dp = 76.dp,
     /** How far Now Playing must be dragged down before it closes. */
     val dismissDrag: Dp = 120.dp,
 )

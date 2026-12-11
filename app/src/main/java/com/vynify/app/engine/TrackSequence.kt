@@ -1,5 +1,6 @@
 package com.vynify.app.engine
 
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 
 /** The order in which search results play: what comes after a track, and where a loop restarts. */
@@ -68,6 +69,62 @@ class AlbumSequence(
     private companion object {
         /** Albums without a usable tracklist skipped in a row before giving up. */
         const val MAX_EMPTY_ALBUMS = 10
+    }
+}
+
+/**
+ * Favorites shuffle: every track is a random track from a random favorite album, avoiding the
+ * recently played ones. Never ends while there are favorites, so looping doesn't apply.
+ */
+class ShuffleSequence(
+    /** Read on every pick, so adding or removing a favorite takes effect right away. */
+    private val albums: () -> List<Album>,
+    private val tracklist: suspend (Album) -> List<Track>,
+    private val random: Random = Random.Default,
+) : TrackSequence {
+    private val recent = ArrayDeque<String>()
+
+    override suspend fun first(): Track? = pick(current = null)
+
+    override suspend fun after(track: Track): Track? = pick(current = track)
+
+    private suspend fun pick(current: Track?): Track? {
+        val pool = albums()
+        if (pool.isEmpty()) return null
+        var fallback: Track? = null
+        repeat(MAX_TRIES) {
+            val tracks = tracksOf(pool.random(random))
+            if (tracks.isEmpty()) return@repeat
+            val candidate = tracks.random(random)
+            if (candidate.id == current?.id) return@repeat
+            if (!isRecent(candidate.id)) return candidate.also(::remember)
+            if (fallback == null) fallback = candidate
+        }
+        // Few tracks to choose from: a recent one is fine, just not the same one again
+        return fallback?.also(::remember)
+    }
+
+    private fun isRecent(id: String) = synchronized(recent) { id in recent }
+
+    private fun remember(track: Track) = synchronized(recent) {
+        recent.remove(track.id)
+        recent.addLast(track.id)
+        while (recent.size > RECENT_SIZE) recent.removeFirst()
+    }
+
+    private suspend fun tracksOf(album: Album): List<Track> = try {
+        tracklist(album)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private companion object {
+        /** Random picks per step; each may fetch a tracklist (cached afterwards). */
+        const val MAX_TRIES = 12
+        /** Tracks not repeated for this many picks, when there are enough to choose from. */
+        const val RECENT_SIZE = 25
     }
 }
 

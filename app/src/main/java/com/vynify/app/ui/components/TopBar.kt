@@ -1,6 +1,7 @@
 package com.vynify.app.ui.components
 
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -12,9 +13,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import com.vynify.app.ui.theme.VynifyTheme
 
-/** Back arrow and a one-line title, for screens opened over the search list. */
+/** Back arrow, a one-line title and optional [actions], for screens opened over the search list. */
 @Composable
-fun TopBar(title: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun TopBar(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
     Row(
         modifier.fillMaxWidth().padding(horizontal = VynifyTheme.spacing.xs, vertical = VynifyTheme.spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
@@ -28,5 +34,6 @@ fun TopBar(title: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = VynifyTheme.spacing.sm),
         )
+        actions()
     }
 }

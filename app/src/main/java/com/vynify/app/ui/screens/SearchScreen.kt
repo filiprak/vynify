@@ -33,7 +33,9 @@ import com.vynify.app.ui.components.ListFooter
 import com.vynify.app.ui.components.LoadMoreEffect
 import com.vynify.app.ui.components.SearchField
 import com.vynify.app.ui.components.TrackRow
-import com.vynify.app.ui.components.YearRangeSlider
+import com.vynify.app.ui.components.PillButton
+import com.vynify.app.ui.components.TabBar
+import com.vynify.app.ui.components.YearRangeField
 import com.vynify.app.ui.state.AdvancedFilters
 import com.vynify.app.ui.state.SearchTab
 import com.vynify.app.ui.state.SearchUiState
@@ -45,12 +47,12 @@ data class SearchActions(
     val onRetry: () -> Unit,
     val onTabChange: (SearchTab) -> Unit,
     val onGenreChange: (String?) -> Unit,
-    val onYearsChange: (Int, Int) -> Unit,
-    val onYearsChosen: () -> Unit,
+    val onClearYears: () -> Unit,
     val onLoadMore: () -> Unit,
     val onRetryLoadMore: () -> Unit,
     val onTrackClick: (Track) -> Unit,
     val onAlbumClick: (Album) -> Unit,
+    val onShuffleFavorites: () -> Unit,
     val onOpenSettings: () -> Unit,
 )
 
@@ -58,6 +60,8 @@ data class SearchActions(
 fun SearchScreen(
     state: SearchUiState,
     query: TextFieldState,
+    yearFrom: TextFieldState,
+    yearTo: TextFieldState,
     currentTrack: Track?,
     actions: SearchActions,
     contentPadding: PaddingValues,
@@ -67,6 +71,8 @@ fun SearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val advanced = state.tab == SearchTab.ADVANCED
+    val favorites = state.tab == SearchTab.FAVORITES
+    val needsToken = (advanced || favorites) && !state.hasDiscogsToken
 
     Column(modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding())) {
         Row(
@@ -87,31 +93,34 @@ fun SearchScreen(
                 keyboard?.hide()
                 actions.onSubmit()
             },
-            placeholder = if (advanced) "Artist, album or keyword" else "What do you want to play?",
+            placeholder = when (state.tab) {
+                SearchTab.ADVANCED -> "Artist, album or keyword"
+                SearchTab.FAVORITES -> "Filter your favorites"
+                SearchTab.SONGS, SearchTab.VIDEOS -> "What do you want to play?"
+            },
             modifier = Modifier.padding(horizontal = spacing.screen),
         )
-        Row(
-            Modifier.padding(horizontal = spacing.screen, vertical = spacing.md),
-            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-        ) {
-            SearchTab.entries.forEach { tab ->
-                Chip(tab.label, selected = state.tab == tab, onClick = { actions.onTabChange(tab) })
-            }
-        }
+        TabBar(
+            labels = SearchTab.entries.map { it.label },
+            selectedIndex = state.tab.ordinal,
+            onSelect = { actions.onTabChange(SearchTab.entries[it]) },
+            modifier = Modifier.padding(top = spacing.sm),
+        )
         if (advanced && state.hasDiscogsToken) {
-            AdvancedFiltersPanel(state.filters, actions)
+            AdvancedFiltersPanel(state.filters, yearFrom, yearTo, actions)
         }
 
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when {
-                advanced && !state.hasDiscogsToken ->
+                needsToken ->
                     EmptyState(
                         "Connect Discogs",
-                        "Advanced search uses the Discogs catalog. Add your personal access token in Settings.",
+                        "Advanced search and favorites use the Discogs catalog. Add your personal access token in Settings.",
                         Modifier.align(Alignment.Center),
                         actionLabel = "Open settings",
                         onAction = actions.onOpenSettings,
                     )
+                favorites -> FavoritesList(state, currentTrack, actions, contentPadding)
                 state.error != null && state.isEmpty ->
                     EmptyState(
                         "Couldn't search",
@@ -155,11 +164,17 @@ fun SearchScreen(
 }
 
 @Composable
-private fun AdvancedFiltersPanel(filters: AdvancedFilters, actions: SearchActions) {
+private fun AdvancedFiltersPanel(
+    filters: AdvancedFilters,
+    yearFrom: TextFieldState,
+    yearTo: TextFieldState,
+    actions: SearchActions,
+) {
     val spacing = VynifyTheme.spacing
     LazyRow(
         contentPadding = PaddingValues(horizontal = spacing.screen),
         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        modifier = Modifier.padding(top = spacing.md),
     ) {
         item {
             Chip("Any genre", selected = filters.genre == null, onClick = { actions.onGenreChange(null) })
@@ -168,14 +183,79 @@ private fun AdvancedFiltersPanel(filters: AdvancedFilters, actions: SearchAction
             Chip(genre, selected = filters.genre == genre, onClick = { actions.onGenreChange(genre) })
         }
     }
-    YearRangeSlider(
-        from = filters.fromYear,
-        to = filters.toYear,
-        min = AdvancedFilters.MIN_YEAR,
-        max = AdvancedFilters.MAX_YEAR,
-        onChange = actions.onYearsChange,
-        onChosen = actions.onYearsChosen,
-        modifier = Modifier.padding(start = spacing.screen, end = spacing.screen, top = spacing.md),
+    YearRangeField(
+        from = yearFrom,
+        to = yearTo,
+        onClear = actions.onClearYears,
+        modifier = Modifier.padding(start = spacing.screen, end = spacing.xs, top = spacing.sm),
+    )
+}
+
+/** Favorite albums with a shuffle button; albums open like search results. */
+@Composable
+private fun FavoritesList(
+    state: SearchUiState,
+    currentTrack: Track?,
+    actions: SearchActions,
+    contentPadding: PaddingValues,
+) {
+    val spacing = VynifyTheme.spacing
+    val colors = VynifyTheme.colors
+    if (state.favoriteIds.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            EmptyState(
+                "No favorites yet",
+                "Open an album from Advanced search and tap the heart to keep it here.",
+            )
+        }
+        return
+    }
+    LazyColumn(
+        contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + spacing.sm),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(key = "shuffle") {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = spacing.screen, vertical = spacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.md),
+            ) {
+                PillButton(
+                    if (state.shuffleLoading) "Picking a track…" else "Shuffle play",
+                    onClick = actions.onShuffleFavorites,
+                    enabled = !state.shuffleLoading,
+                )
+                val count = state.favoriteIds.size
+                Text(
+                    "Random tracks from $count ${if (count == 1) "album" else "albums"}",
+                    style = VynifyTheme.type.caption,
+                    color = colors.textSecondary,
+                )
+            }
+            state.shuffleError?.let {
+                Text(
+                    it,
+                    style = VynifyTheme.type.bodySmall,
+                    color = colors.error,
+                    modifier = Modifier.padding(horizontal = spacing.screen),
+                )
+            }
+        }
+        items(state.favorites, key = { it.id }) { album ->
+            AlbumRow(album, currentTrack, onClick = { actions.onAlbumClick(album) })
+        }
+    }
+}
+
+@Composable
+private fun AlbumRow(album: Album, currentTrack: Track?, onClick: () -> Unit) {
+    TrackRow(
+        title = album.title,
+        subtitle = listOfNotNull("Album", album.artist.ifBlank { null }, album.year?.toString()).joinToString(" • "),
+        durationSec = 0,
+        artworkUrl = album.thumbnailUrl ?: album.coverUrl,
+        isCurrent = album.id == currentTrack?.albumId,
+        onClick = onClick,
     )
 }
 
@@ -199,18 +279,10 @@ private fun ResultList(
     ) {
         if (state.tab == SearchTab.ADVANCED) {
             items(state.albums, key = { it.id }) { album ->
-                TrackRow(
-                    title = album.title,
-                    subtitle = listOfNotNull("Album", album.artist.ifBlank { null }, album.year?.toString())
-                        .joinToString(" • "),
-                    durationSec = 0,
-                    artworkUrl = album.thumbnailUrl ?: album.coverUrl,
-                    isCurrent = album.id == currentTrack?.albumId,
-                    onClick = {
-                        onRowClick()
-                        actions.onAlbumClick(album)
-                    },
-                )
+                AlbumRow(album, currentTrack, onClick = {
+                    onRowClick()
+                    actions.onAlbumClick(album)
+                })
             }
         } else {
             val kind = if (state.tab == SearchTab.SONGS) "Song" else "Video"
