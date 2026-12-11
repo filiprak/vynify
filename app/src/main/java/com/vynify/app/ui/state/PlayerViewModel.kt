@@ -10,6 +10,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.vynify.app.engine.MusicEngine
+import com.vynify.app.engine.ResolvedTrack
 import com.vynify.app.engine.Track
 import com.vynify.app.engine.TrackSequence
 import com.vynify.app.playback.PlaybackQueue
@@ -58,7 +59,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = syncFromPlayer()
         override fun onPlayerError(error: PlaybackException) {
-            _state.update { it.copy(error = "Playback failed. Retrying…", loading = false) }
+            // The service retries only while playback is wanted (see PlaybackService)
+            val message = if (controller?.playWhenReady == true) RETRYING else FAILED
+            _state.update { it.copy(error = message, loading = false) }
         }
     }
 
@@ -81,10 +84,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Plays [track]; when it ends, playback continues through [sequence] (the search results).
-     * Tapping the track that is already playing (or loading) changes nothing.
+     * Tapping the track that is already playing (or loading) doesn't restart it, but what plays
+     * after it still follows [sequence].
      */
     fun play(track: Track, sequence: TrackSequence?) {
-        if (isCurrent(track)) return
+        if (isCurrent(track)) {
+            if (resolving) PlaybackQueue.start(sequence) else PlaybackQueue.switchTo(sequence)
+            return
+        }
         PlaybackQueue.start(sequence)
         startPlayback(track)
     }
@@ -97,7 +104,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             c.playerError == null && c.playbackState != Player.STATE_ENDED
     }
 
-    private fun startPlayback(track: Track) {
+    /**
+     * Resolves and plays [track]. With [skipUnplayable] (Next), results that can't be played are
+     * skipped like auto-next does; a tapped track that can't be played shows an error instead.
+     */
+    private fun startPlayback(track: Track, skipUnplayable: Boolean = false) {
         playJob?.cancel()
         controller?.pause()
         resolving = true
@@ -106,11 +117,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 // A tap right after launch may arrive before the service connection is up
                 val c = connected.await()
-                val resolved = withContext(Dispatchers.IO) { MusicEngine.resolve(track) }
+                val resolved = resolvePlayable(track, skipUnplayable)
                 ResolvedCache.put(resolved)
                 c.setMediaItem(
                     MediaItem.Builder()
-                        .setMediaId(track.id)
+                        .setMediaId(resolved.track.id)
                         .setMediaMetadata(resolved.track.toMetadata())
                         .build()
                 )
@@ -120,6 +131,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // Drop the previous track's items, so Next / Previous / Play act on the track
+                // shown (Play tries it again) instead of the old queue
+                controller?.run {
+                    stop()
+                    clearMediaItems()
+                }
                 _state.update { it.copy(loading = false, error = e.userMessage()) }
             } finally {
                 // A newer tap may have taken over while this one was being cancelled
@@ -128,9 +145,27 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private suspend fun resolvePlayable(track: Track, skipUnplayable: Boolean): ResolvedTrack {
+        var candidate = track
+        var skipped = 0
+        while (true) {
+            try {
+                return withContext(Dispatchers.IO) { MusicEngine.resolve(candidate) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!skipUnplayable || ++skipped >= PlaybackQueue.MAX_SKIPS) throw e
+                candidate = PlaybackQueue.next(candidate) ?: throw e
+                _state.update { it.copy(track = candidate) }
+            }
+        }
+    }
+
     fun togglePlayPause() {
         val c = controller ?: return
         when {
+            // The shown track could not be resolved: try it again
+            c.mediaItemCount == 0 -> _state.value.track?.let { startPlayback(it) }
             c.isPlaying -> c.pause()
             c.playbackState == Player.STATE_ENDED -> { c.seekTo(0); c.play() }
             c.playbackState == Player.STATE_IDLE && c.mediaItemCount > 0 -> { c.prepare(); c.play() }
@@ -141,7 +176,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Next result: the one already queued by the service, else resolved now. */
     fun skipNext() {
         val c = controller ?: return
-        if (!resolving && c.hasNextMediaItem()) {
+        val queued = c.currentMediaItem?.mediaId == _state.value.track?.id
+        if (!resolving && queued && c.hasNextMediaItem()) {
             c.seekToNextMediaItem()
             c.resume()
             return
@@ -160,7 +196,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (next != null) {
                 playJob = null // this job is done; don't let startPlayback cancel it
-                startPlayback(next)
+                startPlayback(next, skipUnplayable = true)
             } else {
                 resolving = false
                 _state.update { it.copy(loading = false) }
@@ -201,8 +237,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 // Follows auto-next; while a tapped track resolves, keep showing that one
                 track = if (resolving) it.track else c.currentMediaItem?.toTrack() ?: it.track,
-                // Cleared by moving to another track, or once a retried track plays again
-                error = if (!resolving && (c.isPlaying || c.currentMediaItem?.mediaId != it.track?.id)) null else it.error,
+                error = when {
+                    // Nothing loaded (the shown track could not be resolved): keep its error
+                    resolving || c.currentMediaItem == null -> it.error
+                    // Cleared by moving to another track, or once a retried track plays again
+                    c.isPlaying || c.currentMediaItem?.mediaId != it.track?.id -> null
+                    // Paused, or the service gave up on the track: no longer retrying
+                    it.error == RETRYING && !c.playWhenReady -> FAILED
+                    else -> it.error
+                },
                 isPlaying = c.isPlaying,
                 loading = resolving || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING),
                 positionMs = c.currentPosition,
@@ -216,6 +259,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             if (controller?.isPlaying == true) syncFromPlayer()
             delay(500)
         }
+    }
+
+    private companion object {
+        const val RETRYING = "Playback failed. Retrying…"
+        const val FAILED = "Playback failed"
     }
 
     override fun onCleared() {

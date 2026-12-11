@@ -16,6 +16,8 @@ import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.ListenableFuture
 import com.vynify.app.MainActivity
 import com.vynify.app.engine.MusicEngine
+import com.vynify.app.engine.ResolvedTrack
+import com.vynify.app.engine.Track
 import com.vynify.app.settings.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +27,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,7 +38,9 @@ import kotlinx.coroutines.withContext
  *
  * Plays through search results: while a track plays, the next result from [PlaybackQueue] is
  * resolved and appended to the player's playlist, so it follows without a gap. A track that
- * fails is retried from where it stopped for a few seconds, then skipped.
+ * fails is retried from where it stopped for a few seconds, then skipped. An expired stream
+ * (HTTP error) is resolved again once. Pausing stops the retries; the track stays failed until
+ * the user presses play.
  */
 @UnstableApi
 class PlaybackService : MediaSessionService() {
@@ -45,9 +50,11 @@ class PlaybackService : MediaSessionService() {
     private var prefetchJob: Job? = null
     private var retryJob: Job? = null
 
-    /** When the current track started failing and last failed (elapsed realtime), 0 if not. */
+    /** When the current track started failing (elapsed realtime), 0 if it is not failing. */
     private var failingSince = 0L
-    private var lastFailure = 0L
+
+    /** The track whose stream was already resolved again after an HTTP error. */
+    private var refreshedId: String? = null
 
     /** A failed track is being skipped, but the next one is still being resolved. */
     private var skipPending = false
@@ -80,9 +87,10 @@ class PlaybackService : MediaSessionService() {
             .setCallback(Callback())
             .build()
 
-        // Toggling loop changes what comes after the last result: drop and re-queue the next track
+        // Toggling loop, or the UI switching to other results under the playing track, changes
+        // what comes next: drop and re-queue the next track
         scope.launch {
-            SettingsStore.loop.drop(1).collect {
+            merge(SettingsStore.loop.drop(1), PlaybackQueue.requeue).collect {
                 player.removeUpcoming()
                 prefetchNext(player)
             }
@@ -111,27 +119,50 @@ class PlaybackService : MediaSessionService() {
     private inner class QueueListener(private val player: Player) : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             clearFailure()
+            if (mediaItem?.mediaId != refreshedId) refreshedId = null
             // Keep one previous track (for "previous") and drop older ones
             val index = player.currentMediaItemIndex
             if (index > 1) player.removeMediaItems(0, index - 1)
             prefetchNext(player)
         }
 
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            // The track recovered: a later error starts a fresh retry window
+            if (isPlaying) {
+                failingSince = 0L
+                refreshedId = null
+            }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // Paused (by the user, or a newly tapped track is resolving): stop retrying and
+            // skipping; pressing play prepares the track again
+            if (!playWhenReady) clearFailure()
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             Log.w(TAG, "Playback error: ${error.errorCodeName}", error)
-            val now = SystemClock.elapsedRealtime()
-            // Errors close together are one failure (retries that keep failing, even if the
-            // stream briefly recovers); one long after the last starts a fresh retry window
-            if (failingSince == 0L || now - lastFailure > RETRY_WINDOW_MS) failingSince = now
-            lastFailure = now
             retryJob?.cancel()
+            if (!player.playWhenReady) return
+            val now = SystemClock.elapsedRealtime()
+            if (failingSince == 0L) failingSince = now
             if (now - failingSince >= RETRY_WINDOW_MS) {
                 skipFailed(player)
                 return
             }
-            // prepare() after an error resumes from the current position (paused stays paused)
+            val item = player.currentMediaItem
             retryJob = scope.launch {
-                delay(RETRY_DELAY_MS)
+                if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+                    item != null && item.mediaId != refreshedId
+                ) {
+                    // Most likely the stream URL expired (e.g. resumed hours later): the same
+                    // source would fail forever, so resolve the track again
+                    refreshedId = item.mediaId
+                    refresh(player, item)
+                } else {
+                    delay(RETRY_DELAY_MS)
+                }
+                // prepare() after an error resumes from the current position
                 player.prepare()
             }
         }
@@ -141,6 +172,25 @@ class PlaybackService : MediaSessionService() {
         failingSince = 0L
         skipPending = false
         retryJob?.cancel()
+    }
+
+    /** Resolves [item] again and swaps it in for the current item, keeping the position. */
+    private suspend fun refresh(player: Player, item: MediaItem) {
+        val resolved = try {
+            withContext(Dispatchers.IO) { MusicEngine.resolve(item.toTrack()) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not resolve ${item.mediaId} again: ${e.message}")
+            return
+        }
+        ResolvedCache.put(resolved)
+        if (player.currentMediaItem?.mediaId != item.mediaId) return
+        // A new item, so the media source is built again from the fresh stream
+        val index = player.currentMediaItemIndex
+        player.addMediaItem(index + 1, resolved.toMediaItem())
+        player.seekTo(index + 1, player.currentPosition)
+        player.removeMediaItem(index)
     }
 
     /** Gives up on the current track: plays the next one, now or once it is resolved. */
@@ -161,30 +211,50 @@ class PlaybackService : MediaSessionService() {
         val current = player.currentMediaItem ?: return
         if (player.currentMediaItemIndex < player.mediaItemCount - 1) return
         prefetchJob = scope.launch {
-            var candidate = PlaybackQueue.next(current.toTrack())
-            var attempts = 0
-            while (candidate != null && attempts++ < MAX_SKIPS) {
-                try {
-                    val resolved = withContext(Dispatchers.IO) { MusicEngine.resolve(candidate) }
-                    ResolvedCache.put(resolved)
-                    if (player.currentMediaItem?.mediaId != current.mediaId) return@launch
-                    player.addMediaItem(resolved.toMediaItem())
-                    // The current track may have ended or failed while the next one was resolved
-                    if (skipPending || player.playbackState == Player.STATE_ENDED) {
-                        player.seekTo(player.mediaItemCount - 1, 0)
-                        player.prepare()
-                        player.play()
-                    }
-                    return@launch
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // Not on YouTube or not playable: skip to the following result
-                    Log.w(TAG, "Skipping ${candidate.title}: ${e.message}")
-                    candidate = PlaybackQueue.next(candidate)
+            val next = try {
+                resolveNext(current.toTrack())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "No next track: ${e.message}")
+                null
+            }
+            if (player.currentMediaItem?.mediaId != current.mediaId) return@launch
+            if (next == null) {
+                // Nothing more to play after a failed track: stop retrying it (the UI shows it failed)
+                if (skipPending) {
+                    skipPending = false
+                    player.pause()
                 }
+                return@launch
+            }
+            player.addMediaItem(next.toMediaItem())
+            // The current track may have ended or failed while the next one was resolved
+            if (skipPending || player.playbackState == Player.STATE_ENDED) {
+                player.seekTo(player.mediaItemCount - 1, 0)
+                player.prepare()
+                player.play()
             }
         }
+    }
+
+    /** The first playable result after [track], skipping a few that can't be played. */
+    private suspend fun resolveNext(track: Track): ResolvedTrack? {
+        var candidate = PlaybackQueue.next(track)
+        var attempts = 0
+        while (candidate != null && attempts++ < PlaybackQueue.MAX_SKIPS) {
+            try {
+                return withContext(Dispatchers.IO) { MusicEngine.resolve(candidate) }
+                    .also(ResolvedCache::put)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Not on YouTube or not playable: skip to the following result
+                Log.w(TAG, "Skipping ${candidate.title}: ${e.message}")
+                candidate = PlaybackQueue.next(candidate)
+            }
+        }
+        return null
     }
 
     private fun Player.removeUpcoming() {
@@ -212,9 +282,6 @@ class PlaybackService : MediaSessionService() {
 
     private companion object {
         const val TAG = "PlaybackService"
-
-        /** Unplayable results skipped in a row before auto-next gives up. */
-        const val MAX_SKIPS = 5
 
         /** How long a failing track is retried before it is skipped. */
         const val RETRY_WINDOW_MS = 5_000L
