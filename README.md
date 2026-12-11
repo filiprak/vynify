@@ -2,6 +2,7 @@
   <img src="docs/icon.svg" width="128" height="128" alt="Vynify app icon">
 </p>
 <h1 align="center">Vynify</h1>
+<p align="center"><a href="https://filiprak.github.io/vynify/">filiprak.github.io/vynify</a></p>
 
 A minimal Android music player: search **YouTube Music** or **YouTube** and play a track, with
 playback continuing in the background (notification, lock-screen and headset controls).

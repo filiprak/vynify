@@ -150,6 +150,29 @@ Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
 - Dependency bumps: `build(deps): bump media3 to 1.12.0 (1.4.4)`.
 - Never commit build outputs, `local.properties`, keystores or secrets (see `.gitignore`).
 
+## README & website
+
+The project has two public faces that must describe the app the same way:
+- `README.md` (GitHub repo page)
+- `docs/` — the static landing page served by **GitHub Pages** (branch `master`, folder
+  `/docs`) at `https://filiprak.github.io/vynify/`, for SEO: `index.html` (meta description,
+  Open Graph, JSON-LD `SoftwareApplication` + `FAQPage`), `sitemap.xml`, `robots.txt`,
+  `og-image.png` (1200×630 social preview), `apple-touch-icon.png`, `.nojekyll`. Plain
+  HTML/CSS, no build step, no external scripts, fonts or trackers.
+
+**Whenever a change affects what the README or the page says** (features, scope, screenshots,
+requirements such as minSdk, install/update steps, download URL, license, credits), update
+**both** in the same commit:
+- keep the feature list, FAQ answers and the JSON-LD (`description`, FAQ text, `screenshot`
+  list) in `docs/index.html` consistent with each other and with the README;
+- new or changed screenshots go in `docs/screenshots/` (used by both); regenerate
+  `og-image.png` if the ones it shows change;
+- bump `<lastmod>` in `docs/sitemap.xml` to the commit date when `index.html` changes.
+- Only claim what the app actually does (see Scope); keep the "Not affiliated with YouTube,
+  Google or Discogs" footer.
+- The page follows `DESIGN.md` colors (dark, amber accent); check it renders on desktop and
+  mobile widths (e.g. headless Chrome `--screenshot`).
+
 ## Licensing
 
 This project is **GPL-3.0** (`LICENSE`). Keep it that way.

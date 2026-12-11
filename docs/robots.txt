@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://filiprak.github.io/vynify/sitemap.xml
