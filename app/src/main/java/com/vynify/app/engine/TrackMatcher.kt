@@ -3,7 +3,7 @@ package com.vynify.app.engine
 import java.text.Normalizer
 import kotlin.math.abs
 
-/** A YouTube search result (or a Discogs-linked video) that might be the wanted track. */
+/** A YouTube search result that might be the wanted track. */
 data class Candidate(val url: String, val title: String, val artist: String, val durationSec: Long)
 
 /**
@@ -41,19 +41,16 @@ object TrackMatcher {
     /** First credited artist ("Daft Punk, Pharrell Williams & Nile Rodgers" -> "Daft Punk"). */
     fun primaryArtist(artist: String): String = artist.split(ARTIST_SEPARATORS).first().trim()
 
-    /**
-     * Best candidate, or null if none is convincing. [requireArtist] is off for videos that are
-     * already known to belong to the track's album, whose titles often omit the artist.
-     */
-    fun best(target: Track, candidates: List<Candidate>, requireArtist: Boolean = true): Candidate? =
+    /** Best candidate, or null if none is convincing. */
+    fun best(target: Track, candidates: List<Candidate>): Candidate? =
         candidates.withIndex()
-            .mapNotNull { (i, c) -> score(target, c, requireArtist)?.let { c to it - i * 0.005 } }
+            .mapNotNull { (i, c) -> score(target, c)?.let { c to it - i * 0.005 } }
             .filter { it.second >= MIN_SCORE }
             .maxByOrNull { it.second }
             ?.first
 
     /** Match score in about [-1, 1], or null when the title or artist clearly differ. */
-    internal fun score(target: Track, c: Candidate, requireArtist: Boolean = true): Double? {
+    internal fun score(target: Track, c: Candidate): Double? {
         val wanted = words(coreTitle(target.title))
         val fullTarget = words(target.title + " " + target.artist)
         val titleWords = words(c.title)
@@ -66,7 +63,7 @@ object TrackMatcher {
             val pool = words(c.artist) + titleWords
             artistWanted.count { it in pool }.toDouble() / artistWanted.size
         }
-        if (requireArtist && artist < MIN_ARTIST) return null
+        if (artist < MIN_ARTIST) return null
 
         val duration = when {
             target.durationSec <= 0 || c.durationSec <= 0 -> 0.5
@@ -79,8 +76,7 @@ object TrackMatcher {
             }
         }
         val penalty = VERSION_MARKERS.count { it in titleWords && it !in fullTarget } * 0.3
-        val artistWeight = if (requireArtist) 0.3 else 0.0
-        return (0.45 + 0.3 - artistWeight) * title + artistWeight * artist + 0.25 * duration - penalty
+        return 0.45 * title + 0.3 * artist + 0.25 * duration - penalty
     }
 
     private fun words(s: String): Set<String> =

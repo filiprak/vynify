@@ -64,14 +64,6 @@ class TrackMatcherTest {
     }
 
     @Test
-    fun albumVideosMatchWithoutTheArtist() {
-        val target = track("Over My Head", "Fleetwood Mac", 214)
-        val videos = listOf(c("x", "Say You Love Me", durationSec = 250), c("y", "Over My Head", durationSec = 215))
-        assertNull(TrackMatcher.best(target, videos))
-        assertEquals("y", TrackMatcher.best(target, videos, requireArtist = false)?.url)
-    }
-
-    @Test
     fun ignoresAccentsAndCase() {
         val target = track("Déjà Vu", "Beyoncé")
         assertEquals("v", TrackMatcher.best(target, listOf(c("v", "DEJA VU", "Beyonce")))?.url)

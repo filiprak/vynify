@@ -10,8 +10,6 @@ enum class Origin { YOUTUBE, DISCOGS }
 enum class MatchSource(val label: String) {
     YOUTUBE_MUSIC("YouTube Music"),
     YOUTUBE("YouTube"),
-    /** A YouTube video the Discogs community linked to the album. */
-    DISCOGS_VIDEO("YouTube via Discogs"),
 }
 
 /**

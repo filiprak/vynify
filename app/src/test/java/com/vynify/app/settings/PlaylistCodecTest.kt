@@ -15,7 +15,7 @@ class PlaylistCodecTest {
     private val discogs = Track(
         "discogs:38776:A1", "Monday Morning", "Fleetwood Mac", 0, null, Origin.DISCOGS,
         youtubeUrl = "https://youtu.be/b", album = "Fleetwood Mac", albumId = "38776",
-        matchSource = MatchSource.DISCOGS_VIDEO, matchTitle = "Fleetwood Mac - Monday Morning",
+        matchSource = MatchSource.YOUTUBE, matchTitle = "Fleetwood Mac - Monday Morning",
     )
 
     @Test

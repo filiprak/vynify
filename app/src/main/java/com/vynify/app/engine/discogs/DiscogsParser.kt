@@ -4,12 +4,9 @@ import com.grack.nanojson.JsonArray
 import com.grack.nanojson.JsonObject
 import com.grack.nanojson.JsonParser
 import com.vynify.app.engine.Album
-import com.vynify.app.engine.Candidate
-import com.vynify.app.engine.MatchSource
 import com.vynify.app.engine.Origin
 import com.vynify.app.engine.Page
 import com.vynify.app.engine.Track
-import com.vynify.app.engine.TrackMatcher
 
 /** Turns Discogs API JSON into [Album]s and [Track]s. Pure, so it is unit-tested. */
 internal object DiscogsParser {
@@ -40,8 +37,7 @@ internal object DiscogsParser {
 
     /**
      * Tracks of a master release, in order. Index tracks (a medley or suite) are expanded into
-     * their sub-tracks and headings are skipped. Each track gets the YouTube video that the
-     * Discogs community linked to the master, when one clearly matches it.
+     * their sub-tracks and headings are skipped. Tracks are matched to YouTube only when played.
      */
     fun parseTracklist(json: String, album: Album): List<Track> {
         val root = JsonParser.`object`().from(json)
@@ -60,7 +56,7 @@ internal object DiscogsParser {
                 else -> emptyList()
             }
         }
-        val tracks = rows.mapIndexedNotNull { i, row ->
+        return rows.mapIndexedNotNull { i, row ->
             val title = row.getString("title", "").trim().ifEmpty { return@mapIndexedNotNull null }
             val position = row.getString("position", "").trim().ifEmpty { "#${i + 1}" }
             Track(
@@ -74,17 +70,6 @@ internal object DiscogsParser {
                 albumId = album.id,
             )
         }.distinctBy { it.id }
-
-        val videos = root.getArray("videos", JsonArray()).objects().mapNotNull { v ->
-            val uri = v.getString("uri", null)?.takeIf { "youtube.com" in it || "youtu.be" in it }
-                ?: return@mapNotNull null
-            Candidate(uri, v.getString("title", ""), "", v.getLong("duration", 0))
-        }.toMutableList()
-        return tracks.map { track ->
-            val video = TrackMatcher.best(track, videos, requireArtist = false) ?: return@map track
-            videos.remove(video)
-            track.copy(youtubeUrl = video.url, matchSource = MatchSource.DISCOGS_VIDEO)
-        }
     }
 
     fun parseUsername(json: String): String = JsonParser.`object`().from(json).getString("username", "")

@@ -55,15 +55,16 @@ object MusicEngine {
 
     /**
      * Finds the track's audio stream. Blocking; call off the main thread. Discogs tracks are
-     * matched to a YouTube Music song first, then to a YouTube video; a video the Discogs
-     * community linked to the album is tried before searching.
+     * matched to a YouTube Music song first, then to a YouTube video; a match found earlier
+     * (e.g. stored in a playlist) is reused.
      */
     fun resolve(track: Track): ResolvedTrack {
-        track.youtubeUrl?.let { url ->
+        val known = track.youtubeUrl?.takeIf { track.origin == Origin.YOUTUBE || track.matchSource != null }
+        known?.let { url ->
             try {
                 return extract(track, url)
             } catch (e: Exception) {
-                // A linked video may be gone; catalog tracks can still be searched for
+                // A matched video may be gone; catalog tracks can still be searched for
                 if (track.origin == Origin.YOUTUBE) throw e
             }
         }

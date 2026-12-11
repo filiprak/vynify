@@ -1,7 +1,6 @@
 package com.vynify.app.engine.discogs
 
 import com.vynify.app.engine.Album
-import com.vynify.app.engine.MatchSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -67,11 +66,8 @@ class DiscogsParserTest {
         assertEquals("Fleetwood Mac", tracks[0].artist)
         assertEquals("Bob & Ally", tracks[3].artist)
         assertTrue(tracks.all { it.thumbnailUrl == "front.jpg" && it.albumId == "38776" && it.album == "Fleetwood Mac" })
-        // Only YouTube links are used, and only for the track they match
-        assertEquals("https://www.youtube.com/watch?v=mm", tracks[0].youtubeUrl)
-        assertEquals(MatchSource.DISCOGS_VIDEO, tracks[0].matchSource)
-        assertNull(tracks[1].matchSource)
-        assertNull(tracks[1].youtubeUrl)
+        // Community-linked videos are not used: tracks are matched on YouTube when played
+        assertTrue(tracks.all { it.youtubeUrl == null && it.matchSource == null })
     }
 
     @Test
