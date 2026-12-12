@@ -96,8 +96,13 @@ jobs:
       # "Latest build (1.2.3)" and downloads the vynify.apk asset: keep both stable.
       # A version that isn't higher than the published one is not published (installs would
       # not see it as an update).
+      # Also on a manual/dispatched run of master: the extractor-update workflow pushes with
+      # GITHUB_TOKEN, which starts no push run, so it dispatches this workflow instead
       - name: Publish rolling latest release
-        if: github.event_name == 'push' && github.ref_type == 'branch' && env.SIGNED_WITH_RELEASE_KEY == 'true'
+        if: >-
+          env.SIGNED_WITH_RELEASE_KEY == 'true' && github.ref_type == 'branch' &&
+          (github.event_name == 'push' ||
+           (github.event_name == 'workflow_dispatch' && github.ref_name == 'master'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

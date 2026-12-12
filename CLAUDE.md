@@ -35,6 +35,11 @@ export JAVA_HOME=$(ls -d ~/.jdks/jdk-21*) ANDROID_HOME=~/Android/Sdk
   it downloads the `vynify.apk` asset, then hands it to the system installer (FileProvider,
   `REQUEST_INSTALL_PACKAGES`). Keep the title format and asset name stable. Off in debug
   builds (their `.debug` package id can't be updated by the release APK).
+- `.github/workflows/extractor-update.yml` runs daily (and on demand): if NewPipeExtractor has a
+  newer release, it bumps `extractor` + that release's `nanojson` commit, runs the tests and
+  debug/release builds, commits `build(deps): bump extractor to vX (<patch bump>)` to `master`
+  and dispatches `android.yml` (which publishes on dispatched `master` runs too, since pushes
+  made with `GITHUB_TOKEN` start no workflow). If the upgrade fails, it opens an issue.
 - Nothing is published unless the release keystore secret is present (debug-signed builds
   would not update over release-signed installs).
 - Required repo secrets: `VYNIFY_KEYSTORE_BASE64`, `VYNIFY_KEYSTORE_PASSWORD`,

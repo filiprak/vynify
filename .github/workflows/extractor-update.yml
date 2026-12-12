@@ -1,0 +1,136 @@
+name: Extractor update
+
+# Checks daily for a new NewPipeExtractor release. If there is one, bumps `extractor` (and the
+# `nanojson` commit that release pins) in gradle/libs.versions.toml, runs the unit tests and the
+# debug + R8 release builds, then commits `build(deps): bump extractor to vX (<patch bump>)` to
+# master and starts the Android build workflow, which publishes the "latest" release.
+# If the upgrade does not build or pass the tests, it opens an issue instead.
+
+on:
+  schedule:
+    - cron: "17 5 * * *" # daily, 05:17 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: extractor-update
+  cancel-in-progress: false
+
+permissions:
+  contents: write # push the bump commit
+  actions: write # start the Android build workflow (pushes made with GITHUB_TOKEN don't)
+  issues: write # report a failed upgrade
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+
+      - name: Check for a new extractor release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CURRENT=$(sed -n 's/^extractor = "\(.*\)"$/\1/p' gradle/libs.versions.toml)
+          # releases/latest skips drafts and pre-releases
+          LATEST=$(gh api repos/TeamNewPipe/NewPipeExtractor/releases/latest --jq .tag_name)
+          echo "Current $CURRENT, latest $LATEST"
+          if [ -z "$CURRENT" ] || ! [[ "$LATEST" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "::error::Unexpected versions: current '$CURRENT', latest '$LATEST'"
+            exit 1
+          fi
+          HIGHEST=$(printf '%s\n' "${CURRENT#v}" "${LATEST#v}" | sort -V | tail -n1)
+          if [ "${LATEST#v}" = "${CURRENT#v}" ] || [ "$HIGHEST" != "${LATEST#v}" ]; then
+            echo "Up to date"
+            echo "update=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Use the nanojson commit the new extractor release builds against
+          NANOJSON=$(curl -fsSL "https://raw.githubusercontent.com/TeamNewPipe/NewPipeExtractor/$LATEST/gradle/libs.versions.toml" \
+            | sed -n 's/^[a-z-]*nanojson *= *"\([0-9a-f]\{40\}\)"$/\1/p' | head -n1)
+          if [ -z "$NANOJSON" ]; then
+            echo "::error::Could not find the nanojson commit in NewPipeExtractor $LATEST"
+            exit 1
+          fi
+          {
+            echo "update=true"
+            echo "current=$CURRENT"
+            echo "latest=$LATEST"
+            echo "nanojson=$NANOJSON"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Apply the bump
+        if: steps.check.outputs.update == 'true'
+        env:
+          LATEST: ${{ steps.check.outputs.latest }}
+          NANOJSON: ${{ steps.check.outputs.nanojson }}
+        run: |
+          sed -i "s/^extractor = \".*\"$/extractor = \"$LATEST\"/" gradle/libs.versions.toml
+          sed -i "s/^nanojson = \".*\"$/nanojson = \"$NANOJSON\"/" gradle/libs.versions.toml
+          # build(deps) is a patch bump (see CLAUDE.md, Versioning)
+          IFS=. read -r MAJOR MINOR PATCH < <(tr -d '[:space:]' < VERSION)
+          NEW_VERSION="$MAJOR.$MINOR.$((PATCH + 1))"
+          echo "$NEW_VERSION" > VERSION
+          echo "NEW_VERSION=$NEW_VERSION" >> "$GITHUB_ENV"
+          git diff
+
+      - uses: actions/setup-java@v6
+        if: steps.check.outputs.update == 'true'
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v4
+        if: steps.check.outputs.update == 'true'
+        with:
+          packages: "platforms;android-37.2 build-tools;36.0.0 platform-tools"
+
+      - uses: gradle/actions/setup-gradle@v6
+        if: steps.check.outputs.update == 'true'
+
+      # Release build without the keystore (debug-signed): only checks that R8 still works
+      - name: Test and build
+        id: build
+        if: steps.check.outputs.update == 'true'
+        run: ./gradlew testDebugUnitTest assembleDebug assembleRelease
+
+      - name: Commit, push and start the release build
+        if: steps.check.outputs.update == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ steps.check.outputs.current }}
+          LATEST: ${{ steps.check.outputs.latest }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add gradle/libs.versions.toml VERSION
+          git commit -F - <<EOF
+          build(deps): bump extractor to $LATEST ($NEW_VERSION)
+
+          Automated upgrade from $CURRENT; unit tests and the debug and
+          release builds passed.
+          https://github.com/TeamNewPipe/NewPipeExtractor/releases/tag/$LATEST
+          EOF
+          git push origin HEAD:master
+          gh workflow run android.yml --ref master
+
+      - name: Report a failed upgrade
+        if: failure() && steps.check.outputs.update == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LATEST: ${{ steps.check.outputs.latest }}
+        run: |
+          TITLE="Automatic extractor upgrade to $LATEST failed"
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          EXISTING=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number')
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "Still failing: $RUN_URL"
+          else
+            gh issue create --title "$TITLE" --body "The scheduled upgrade of NewPipeExtractor to \`$LATEST\` did not pass the tests or the build: $RUN_URL
+
+          Upgrade it by hand (see CLAUDE.md, Engine rules)."
+          fi
