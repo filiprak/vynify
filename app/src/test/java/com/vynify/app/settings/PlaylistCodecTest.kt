@@ -7,6 +7,7 @@ import com.vynify.app.engine.Track
 import com.vynify.app.engine.discogs.DiscogsFilters
 import com.vynify.app.engine.discogs.DiscogsSort
 import com.vynify.app.engine.discogs.DiscogsTextFilter
+import com.vynify.app.engine.discogs.YearMode
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -51,7 +52,7 @@ class PlaylistCodecTest {
         val filters = DiscogsFilters(
             genre = "Folk, World, & Country", format = "Vinyl", yearFrom = "1970", yearTo = "",
             text = mapOf(DiscogsTextFilter.STYLE to "Psych \"Folk\"", DiscogsTextFilter.COUNTRY to "UK"),
-            sort = DiscogsSort.OLDEST,
+            sort = DiscogsSort.OLDEST, yearMode = YearMode.SINGLE,
         )
         assertEquals(filters, decodeFilters(encodeFilters(filters)))
         assertEquals(DiscogsFilters(), decodeFilters(encodeFilters(DiscogsFilters())))
@@ -59,7 +60,7 @@ class PlaylistCodecTest {
 
     @Test
     fun unknownFilterValuesFallBackToDefaults() {
-        val decoded = decodeFilters("""{"sort": "GONE", "text": {"GONE": "x", "LABEL": "  "}}""")
+        val decoded = decodeFilters("""{"sort": "GONE", "yearMode": "GONE", "text": {"GONE": "x", "LABEL": "  "}}""")
         assertEquals(DiscogsFilters(), decoded)
     }
 }

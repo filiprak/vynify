@@ -2,6 +2,7 @@ package com.vynify.app.ui.state
 
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -24,6 +25,7 @@ import com.vynify.app.engine.discogs.DiscogsRateLimitException
 import com.vynify.app.engine.discogs.DiscogsSort
 import com.vynify.app.engine.discogs.DiscogsTextFilter
 import com.vynify.app.engine.discogs.YearInput
+import com.vynify.app.engine.discogs.YearMode
 import com.vynify.app.settings.FiltersStore
 import com.vynify.app.settings.Playlist
 import com.vynify.app.settings.PlaylistStore
@@ -77,6 +79,8 @@ data class SearchUiState(
     val album: AlbumUiState? = null,
     /** Playlists whose name matches the search field. */
     val playlists: List<Playlist> = emptyList(),
+    /** The Filters screen's country picker is open. */
+    val countryPickerOpen: Boolean = false,
     val hasPlaylists: Boolean = false,
 ) {
     val isEmpty: Boolean get() = if (tab == SearchTab.DISCOGS) albums.isEmpty() else tracks.isEmpty()
@@ -107,6 +111,9 @@ class SearchViewModel : ViewModel() {
     /** The free-text Advanced filters, restored from the last session. */
     val textFilters: Map<DiscogsTextFilter, TextFieldState> =
         DiscogsTextFilter.entries.associateWith { TextFieldState(FiltersStore.filters.text[it].orEmpty()) }
+
+    /** Text that narrows the country picker's list. */
+    val countryQuery = TextFieldState()
 
     private var searchJob: Job? = null
     private var loadMoreJob: Job? = null
@@ -176,6 +183,21 @@ class SearchViewModel : ViewModel() {
 
     fun onSortChange(sort: DiscogsSort) = updateFilters { it.copy(sort = sort) }
 
+    fun onYearModeChange(mode: YearMode) = updateFilters { it.copy(yearMode = mode) }
+
+    fun openCountryPicker() {
+        countryQuery.clearText()
+        _state.update { it.copy(countryPickerOpen = true) }
+    }
+
+    fun dismissCountryPicker() = _state.update { it.copy(countryPickerOpen = false) }
+
+    /** A country picked from the list, or `null` for any country. */
+    fun onCountryChange(country: String?) {
+        textFilters.getValue(DiscogsTextFilter.COUNTRY).setTextAndPlaceCursorAtEnd(country.orEmpty())
+        dismissCountryPicker()
+    }
+
     /** Clears both year fields: any year. */
     fun clearYears() {
         yearFrom.clearText()
@@ -202,7 +224,7 @@ class SearchViewModel : ViewModel() {
     /** The Advanced search for the current text and filters; years still being typed are ignored. */
     private fun advancedQuery(): DiscogsQuery {
         val filters = _state.value.filters
-        val years = (YearInput.parse(filters.yearFrom, filters.yearTo, Year.now().value) as? YearInput.Valid)?.years
+        val years = (filters.years(Year.now().value) as? YearInput.Valid)?.years
         return DiscogsQuery(query.text.toString().trim(), filters, years)
     }
 

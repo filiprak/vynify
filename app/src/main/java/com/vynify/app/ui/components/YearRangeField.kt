@@ -41,11 +41,13 @@ private val YearTransformation = InputTransformation {
 /**
  * "[From year] – [To year]  ×": two pill-shaped number fields, left-aligned and styled like the
  * genre [Chip]s (accent when holding a year), and a clear action. Empty fields mean open-ended.
+ * With [single] it is one "[Year]  ×" field, held in [from].
  */
 @Composable
 fun YearRangeField(
     from: TextFieldState,
     to: TextFieldState,
+    single: Boolean,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -55,10 +57,14 @@ fun YearRangeField(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
-        YearPill(from, "From year", ImeAction.Next)
-        Text("–", style = VynifyTheme.type.label, color = VynifyTheme.colors.textSecondary)
-        YearPill(to, "To year", ImeAction.Done)
-        if (from.text.isNotEmpty() || to.text.isNotEmpty()) {
+        if (single) {
+            YearPill(from, "Year", ImeAction.Done)
+        } else {
+            YearPill(from, "From year", ImeAction.Next)
+            Text("–", style = VynifyTheme.type.label, color = VynifyTheme.colors.textSecondary)
+            YearPill(to, "To year", ImeAction.Done)
+        }
+        if (from.text.isNotEmpty() || (!single && to.text.isNotEmpty())) {
             IconAction(Icons.Rounded.Close, "Clear years", onClear, size = VynifyTheme.sizes.iconSmall)
         }
     }

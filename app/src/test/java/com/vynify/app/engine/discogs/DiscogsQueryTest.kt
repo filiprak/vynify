@@ -54,6 +54,29 @@ class DiscogsQueryTest {
     }
 
     @Test
+    fun singleYearModeUsesOnlyTheFirstField() {
+        val single = DiscogsFilters(yearFrom = "1977", yearTo = "1985", yearMode = YearMode.SINGLE)
+        assertEquals(YearInput.Valid(1977..1977), single.years(maxYear = 2026))
+        assertEquals("1977", single.summary())
+        assertEquals(YearInput.Valid(1977..1985), single.copy(yearMode = YearMode.RANGE).years(maxYear = 2026))
+
+        val onlyTo = DiscogsFilters(yearTo = "1985", yearMode = YearMode.SINGLE)
+        assertEquals(YearInput.Valid(null), onlyTo.years(maxYear = 2026))
+        assertEquals("", onlyTo.summary())
+        assertEquals(0, onlyTo.activeCount())
+    }
+
+    @Test
+    fun countriesMatchingPutsPrefixMatchesFirst() {
+        assertEquals(DiscogsFilters.COUNTRIES, DiscogsFilters.countriesMatching("  "))
+        val us = DiscogsFilters.countriesMatching("us")
+        assertEquals(listOf("US", "USA & Canada", "USSR"), us.take(3))
+        assertTrue("Australia" in us && "Austria" in us)
+        assertEquals(listOf("Japan"), DiscogsFilters.countriesMatching("JAP"))
+        assertTrue(DiscogsFilters.countriesMatching("zz").isEmpty())
+    }
+
+    @Test
     fun countsYearsAsOneFilter() {
         assertEquals(3, DiscogsFilters(genre = "Jazz", yearFrom = "1960", yearTo = "1969").withText(DiscogsTextFilter.ARTIST, "Davis").activeCount())
     }

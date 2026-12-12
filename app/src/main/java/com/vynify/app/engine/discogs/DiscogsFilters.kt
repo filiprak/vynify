@@ -17,7 +17,7 @@ enum class DiscogsTextFilter(val param: String, val label: String, val hint: Str
     TITLE("title", "Artist – album", "e.g. Nirvana - Nevermind"),
     TRACK("track", "Track", "e.g. Smells Like Teen Spirit"),
     STYLE("style", "Style", "e.g. Grunge, Deep House"),
-    COUNTRY("country", "Country", "e.g. UK, Japan"),
+    COUNTRY("country", "Country", "Any country"),
     LABEL("label", "Label", "e.g. Sub Pop"),
     CREDIT("credit", "Credit", "e.g. Butch Vig"),
     ANV("anv", "Artist name variation", "e.g. Kurt Cobain"),
@@ -27,27 +27,43 @@ enum class DiscogsTextFilter(val param: String, val label: String, val hint: Str
     CONTRIBUTOR("contributor", "Contributor", "Discogs username"),
 }
 
+/** How the year filter is entered: one year, or a From / To range. */
+enum class YearMode(val label: String) {
+    SINGLE("Single year"),
+    RANGE("Year range"),
+}
+
 /**
  * Everything the Advanced search filters on except the search text. Years are kept as typed,
- * so the fields come back the same after a restart; [YearInput] turns them into a range.
+ * so the fields come back the same after a restart; [years] turns them into a range. In
+ * [YearMode.SINGLE] only [yearFrom] counts; [yearTo] is kept for switching back to a range.
  */
 data class DiscogsFilters(
     val genre: String? = null,
     val format: String? = null,
     val yearFrom: String = "",
     val yearTo: String = "",
+    val yearMode: YearMode = YearMode.RANGE,
     /** Only non-blank, trimmed values. */
     val text: Map<DiscogsTextFilter, String> = emptyMap(),
     val sort: DiscogsSort = DiscogsSort.MOST_COLLECTED,
 ) {
+    /** The To year that applies: in [YearMode.SINGLE] the same year as [yearFrom]. */
+    private val effectiveYearTo: String
+        get() = if (yearMode == YearMode.SINGLE) yearFrom else yearTo
+
+    /** The year fields parsed for the current [yearMode]. */
+    fun years(maxYear: Int): YearInput = YearInput.parse(yearFrom, effectiveYearTo, maxYear)
+
     /** Filters that narrow the results (the order doesn't count). */
     fun activeCount(): Int =
-        listOfNotNull(genre, format).size + text.size + if (yearFrom.isNotBlank() || yearTo.isNotBlank()) 1 else 0
+        listOfNotNull(genre, format).size + text.size +
+            if (yearFrom.isNotBlank() || effectiveYearTo.isNotBlank()) 1 else 0
 
     /** Short preview of the active filters, e.g. "Rock · 1990–1999 · Vinyl · Grunge"; empty if none. */
     fun summary(): String {
         val from = yearFrom.trim()
-        val to = yearTo.trim()
+        val to = effectiveYearTo.trim()
         val years = when {
             from.isEmpty() && to.isEmpty() -> null
             from == to -> from
@@ -76,6 +92,33 @@ data class DiscogsFilters(
             "Vinyl", "LP", "EP", "Single", "Album", "Compilation", "CD", "Cassette", "File",
             "Box Set", "Shellac", "Reel-To-Reel", "8-Track Cartridge", "Minidisc", "DVD",
         )
+
+        /** Release countries as Discogs names them (its `country` filter): countries and regions. */
+        val COUNTRIES = listOf(
+            "Argentina", "Australia", "Austria", "Belgium", "Benelux", "Bolivia", "Brazil", "Bulgaria",
+            "Canada", "Chile", "China", "Colombia", "Croatia", "Cuba", "Czech Republic", "Czechoslovakia",
+            "Denmark", "Ecuador", "Egypt", "Estonia", "Europe", "Finland", "France",
+            "German Democratic Republic (GDR)", "Germany", "Ghana", "Greece", "Hong Kong", "Hungary",
+            "Iceland", "India", "Indonesia", "Iran", "Ireland", "Israel", "Italy", "Jamaica", "Japan",
+            "Kenya", "Latvia", "Lebanon", "Lithuania", "Luxembourg", "Malaysia", "Mexico", "Morocco",
+            "Netherlands", "New Zealand", "Nigeria", "Norway", "Pakistan", "Peru", "Philippines",
+            "Poland", "Portugal", "Puerto Rico", "Romania", "Russia", "Scandinavia", "Serbia",
+            "Singapore", "Slovakia", "Slovenia", "South Africa", "South Korea", "Spain", "Sweden",
+            "Switzerland", "Taiwan", "Thailand", "Trinidad & Tobago", "Turkey", "UK", "UK & Europe",
+            "Ukraine", "Uruguay", "US", "USA & Canada", "USSR", "Venezuela", "Worldwide", "Yugoslavia",
+        )
+
+        /**
+         * [COUNTRIES] whose name contains [query] (case ignored), those starting with it first;
+         * all of them for a blank query.
+         */
+        fun countriesMatching(query: String): List<String> {
+            val q = query.trim()
+            if (q.isEmpty()) return COUNTRIES
+            val (prefix, other) = COUNTRIES.filter { it.contains(q, ignoreCase = true) }
+                .partition { it.startsWith(q, ignoreCase = true) }
+            return prefix + other
+        }
     }
 }
 

@@ -9,6 +9,7 @@ import com.grack.nanojson.JsonWriter
 import com.vynify.app.engine.discogs.DiscogsFilters
 import com.vynify.app.engine.discogs.DiscogsSort
 import com.vynify.app.engine.discogs.DiscogsTextFilter
+import com.vynify.app.engine.discogs.YearMode
 
 /** The Advanced search filters, kept across app restarts in app-private SharedPreferences. */
 object FiltersStore {
@@ -37,6 +38,7 @@ internal fun encodeFilters(f: DiscogsFilters): String =
         .apply { f.format?.let { value("format", it) } }
         .value("yearFrom", f.yearFrom)
         .value("yearTo", f.yearTo)
+        .value("yearMode", f.yearMode.name)
         .value("sort", f.sort.name)
         .`object`("text").apply { f.text.forEach { (k, v) -> value(k.name, v) } }.end()
         .end()
@@ -50,6 +52,7 @@ internal fun decodeFilters(json: String): DiscogsFilters {
         format = o.getString("format", null),
         yearFrom = o.getString("yearFrom", ""),
         yearTo = o.getString("yearTo", ""),
+        yearMode = YearMode.entries.firstOrNull { it.name == o.getString("yearMode", "") } ?: YearMode.RANGE,
         text = DiscogsTextFilter.entries.mapNotNull { f ->
             text.getString(f.name, null)?.trim()?.takeIf { it.isNotEmpty() }?.let { f to it }
         }.toMap(),
