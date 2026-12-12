@@ -61,8 +61,8 @@ Keep the build **warning-free** (no deprecated APIs).
   picks a random loaded result instead), Discogs search filters on
   their own Filters screen (kept across restarts), and playlists: create, rename, delete, add a
   song or a whole album, remove songs, play in order or shuffled. Report a problem (Settings):
-  opens a pre-filled GitHub issue with device info and the diagnostic log (`diag/`); the app
-  never posts to GitHub itself (no tokens in the APK). No user-built queue, library of tracks,
+  opens a pre-filled GitHub issue with device info and the diagnostic log (`diag/`), which View
+  log shows on a screen filterable by text and level; the app never posts to GitHub itself (no tokens in the APK). No user-built queue, library of tracks,
   downloads, accounts.
 - minSdk 29 (Android 10), target/compile SDK 37.
 

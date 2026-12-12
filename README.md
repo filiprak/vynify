@@ -25,7 +25,8 @@ Playback continues through the search results, optionally in a loop.
   shuffled.
 - **Report a problem** (Settings) opens a pre-filled GitHub issue with an anonymous playback
   log: errors and video ids only, never titles, searches, links, IP addresses or tokens. You
-  review it before submitting (needs a GitHub account).
+  review it before submitting (needs a GitHub account). **View log** shows the log in the app,
+  filterable by text and level.
 - Kotlin, Jetpack Compose, Media3 (ExoPlayer + MediaSession)
 - On-device YouTube extraction: no YouTube API keys, no accounts
 - Android 10+ (API 29)

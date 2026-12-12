@@ -45,6 +45,7 @@ fun SettingsScreen(
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onReportIssue: () -> Unit,
+    onViewLog: () -> Unit,
     onClearLog: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -100,7 +101,7 @@ fun SettingsScreen(
             UpdatesSection(state, onCheckUpdate, onDownloadUpdate, onInstallUpdate)
 
             Spacer(Modifier.height(spacing.lg))
-            ReportSection(state.reportStatus, onReportIssue, onClearLog)
+            ReportSection(state.reportStatus, onReportIssue, onViewLog, onClearLog)
         }
     }
 }
@@ -155,7 +156,7 @@ private fun UpdatesSection(
 
 /** "Report a problem": a pre-filled GitHub issue with the anonymous diagnostic log. */
 @Composable
-private fun ReportSection(status: ReportStatus, onReport: () -> Unit, onClear: () -> Unit) {
+private fun ReportSection(status: ReportStatus, onReport: () -> Unit, onView: () -> Unit, onClear: () -> Unit) {
     val colors = VynifyTheme.colors
     val spacing = VynifyTheme.spacing
     Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
@@ -174,6 +175,7 @@ private fun ReportSection(status: ReportStatus, onReport: () -> Unit, onClear: (
                 onClick = onReport,
                 enabled = status != ReportStatus.Preparing,
             )
+            PillButton("View log", onClick = onView, primary = false)
             PillButton("Clear log", onClick = onClear, primary = false)
         }
         val (message, isError) = when (status) {

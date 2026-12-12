@@ -26,4 +26,6 @@ data class VynifyType(
     val label: TextStyle = Base.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
     /** Timestamps, meta. */
     val caption: TextStyle = Base.copy(fontSize = 12.sp, fontWeight = FontWeight.Normal, lineHeight = 16.sp),
+    /** Log lines, stack frames. */
+    val mono: TextStyle = Base.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp),
 )

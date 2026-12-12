@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,7 @@ import com.vynify.app.ui.state.AlbumUiState
 import com.vynify.app.ui.components.BottomNavBar
 import com.vynify.app.ui.components.NavItem
 import com.vynify.app.ui.components.Notice
+import com.vynify.app.ui.state.LogsViewModel
 import com.vynify.app.ui.state.PlayerViewModel
 import com.vynify.app.ui.state.PlaylistsViewModel
 import com.vynify.app.ui.state.SearchTab
@@ -68,6 +70,7 @@ fun AppRoot(
     var expanded by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var filtersOpen by rememberSaveable { mutableStateOf(false) }
+    var logsOpen by rememberSaveable { mutableStateOf(false) }
     val hasTrack = player.track != null
     // Last opened album / playlist; plain holders (not state), only read during the exit animation
     val lastAlbum = remember { arrayOfNulls<AlbumUiState>(1) }
@@ -82,6 +85,7 @@ fun AppRoot(
     BackHandler(enabled = playlists.opened != null) { playlistsViewModel.close() }
     BackHandler(enabled = filtersOpen) { closeFilters() }
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
+    BackHandler(enabled = logsOpen) { logsOpen = false }
     BackHandler(enabled = expanded) { expanded = false }
 
     val spacing = VynifyTheme.spacing
@@ -223,7 +227,25 @@ fun AppRoot(
                 onDownloadUpdate = settingsViewModel::downloadUpdate,
                 onInstallUpdate = settingsViewModel::install,
                 onReportIssue = settingsViewModel::reportIssue,
+                onViewLog = { logsOpen = true },
                 onClearLog = settingsViewModel::clearLog,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = logsOpen,
+            enter = slideInHorizontally { it },
+            exit = slideOutHorizontally { it },
+        ) {
+            val logsViewModel: LogsViewModel = viewModel()
+            val logs by logsViewModel.state.collectAsStateWithLifecycle()
+            LaunchedEffect(Unit) { logsViewModel.refresh() }
+            LogsScreen(
+                state = logs,
+                query = logsViewModel.query,
+                onLevelChange = logsViewModel::onLevelChange,
+                onRefresh = logsViewModel::refresh,
+                onBack = { logsOpen = false },
             )
         }
 

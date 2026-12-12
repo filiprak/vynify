@@ -58,6 +58,7 @@ Raw palette values sit in `Palette` (internal); never use them from UI code.
 | `bodySmall` | 14 / Regular | Secondary lines |
 | `label` | 14 / SemiBold | Chips, mini-player title |
 | `caption` | 12 / Regular | Times, durations |
+| `mono` | 12 / Regular monospace | Log lines, stack frames |
 
 ### Spacing (`VynifyTheme.spacing`): 4 dp grid
 `xxs 2 · xs 4 · sm 8 · md 12 · lg 16 · xl 24 · xxl 32 · xxxl 48` and `screen 16` (page margin).
@@ -91,6 +92,7 @@ Raw palette values sit in `Palette` (internal); never use them from UI code.
 | `TopBar` | Back arrow + title + optional actions (add to playlist, rename, delete, reset) for screens opened over the list |
 | `ListFooter` / `LoadMoreEffect` | Infinite scroll: spinner or retry row, and the near-end trigger |
 | `SeekBar` | Thin seek bar + elapsed/total time |
+| `LogEntryRow` | Diagnostic log entry: time + level · tag caption (error color for errors and crashes), message, monospace exception lines |
 | `EmptyState` | Vinyl mark + title + message + optional action (idle / empty / error) |
 | `formatDuration` | `m:ss` / `h:mm:ss` |
 
