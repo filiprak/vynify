@@ -1,7 +1,6 @@
 package com.vynify.app.playback
 
 import android.net.Uri
-import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
@@ -12,6 +11,8 @@ import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import com.vynify.app.diag.DiagLog
+import com.vynify.app.diag.LogRedactor
 import com.vynify.app.engine.YoutubeDataSource
 import java.io.ByteArrayInputStream
 import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeOtfDashManifestCreator
@@ -48,6 +49,11 @@ class YoutubeMediaSourceFactory : MediaSource.Factory {
         val audio = resolved.audio
         val itag = audio.itagItem
         val duration = resolved.info.duration
+        DiagLog.i(
+            TAG,
+            "${LogRedactor.trackLabel(resolved.track)}: ${audio.deliveryMethod}, itag ${itag?.id}, " +
+                "${audio.format?.name} ${audio.averageBitrate} kbps",
+        )
 
         if (itag != null) {
             try {
@@ -68,7 +74,7 @@ class YoutubeMediaSourceFactory : MediaSource.Factory {
                         .createMediaSource(parsed, mediaItem)
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "DASH manifest generation failed, falling back to progressive", e)
+                DiagLog.w(TAG, "DASH manifest generation failed, falling back to progressive", e)
             }
         }
         return progressive(mediaItem.buildUpon().setUri(audio.content).build())

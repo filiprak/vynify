@@ -78,7 +78,7 @@ object MusicEngine {
     private fun extract(track: Track, url: String): ResolvedTrack {
         val info = StreamInfo.getInfo(youtube, url)
         val audio = pickAudioStream(info.audioStreams)
-            ?: throw ContentNotAvailableException("No playable audio stream for ${info.name}")
+            ?: throw ContentNotAvailableException("No playable audio stream.")
         // Keep the catalog's metadata (clean titles, album art); fill gaps from YouTube
         val resolvedTrack = track.copy(
             youtubeUrl = url,

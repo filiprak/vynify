@@ -3,7 +3,6 @@ package com.vynify.app.playback
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.SystemClock
-import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -15,6 +14,8 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.ListenableFuture
 import com.vynify.app.MainActivity
+import com.vynify.app.diag.DiagLog
+import com.vynify.app.diag.LogRedactor
 import com.vynify.app.engine.MusicEngine
 import com.vynify.app.engine.ResolvedTrack
 import com.vynify.app.engine.Track
@@ -106,6 +107,9 @@ class PlaybackService : MediaSessionService() {
                 prefetchNext(player)
             }
         }
+        scope.launch {
+            network.online.drop(1).collect { DiagLog.i(TAG, if (it) "Connection is back" else "Connection lost") }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -149,12 +153,20 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            Log.w(TAG, "Playback error: ${error.errorCodeName}", error)
             retryJob?.cancel()
-            if (!player.playWhenReady) return
             val now = SystemClock.elapsedRealtime()
+            DiagLog.w(
+                TAG,
+                "Playback error ${error.errorCodeName} on ${player.currentMediaItem.label()} at " +
+                    "${player.currentPosition / 1000} s (retry $retries, failing for " +
+                    "${if (failingSince == 0L) 0 else (now - failingSince) / 1000} s, " +
+                    "online ${network.online.value})",
+                error,
+            )
+            if (!player.playWhenReady) return
             if (failingSince == 0L) failingSince = now
             if (network.online.value && RetryPolicy.shouldSkip(now - failingSince)) {
+                DiagLog.w(TAG, "Giving up on ${player.currentMediaItem.label()}: skipping it")
                 skipFailed(player)
                 return
             }
@@ -162,6 +174,7 @@ class PlaybackService : MediaSessionService() {
             val attempt = retries++
             retryJob = scope.launch {
                 if (!network.online.value) {
+                    DiagLog.i(TAG, "Offline: waiting for the connection before retrying")
                     // Offline: the next tracks would fail too, so don't skip; retry once the
                     // connection is back (or after a while, in case it is reported wrongly)
                     withTimeoutOrNull(RetryPolicy.MAX_DELAY_MS) { network.online.first { it } }
@@ -172,7 +185,8 @@ class PlaybackService : MediaSessionService() {
                     val refreshed = item != null &&
                         RetryPolicy.shouldRefresh(attempt, error.isStreamError(), sinceRefresh) &&
                         refresh(player, item)
-                    if (!refreshed) delay(RetryPolicy.delayMs(attempt))
+                    if (refreshed) DiagLog.i(TAG, "Resolved ${item.label()} again")
+                    else delay(RetryPolicy.delayMs(attempt))
                 }
                 // prepare() after an error resumes from the current position
                 if (player.playWhenReady) player.prepare()
@@ -203,7 +217,7 @@ class PlaybackService : MediaSessionService() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Could not resolve ${item.mediaId} again: ${e.message}")
+            DiagLog.w(TAG, "Could not resolve ${item.label()} again", e)
             return false
         }
         ResolvedCache.put(resolved)
@@ -244,7 +258,7 @@ class PlaybackService : MediaSessionService() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "No next track: ${e.message}")
+                DiagLog.w(TAG, "No next track", e)
                 null
             }
             if (player.currentMediaItem?.mediaId != current.mediaId) return@launch
@@ -278,7 +292,7 @@ class PlaybackService : MediaSessionService() {
                 throw e
             } catch (e: Exception) {
                 // Not on YouTube or not playable: skip to the following result
-                Log.w(TAG, "Skipping ${candidate.title}: ${e.message}")
+                DiagLog.w(TAG, "Skipping unplayable ${LogRedactor.trackLabel(candidate)}", e)
                 candidate = PlaybackQueue.next(candidate)
             }
         }
@@ -310,6 +324,9 @@ class PlaybackService : MediaSessionService() {
 
     private companion object {
         const val TAG = "PlaybackService"
+
+        /** The item as it appears in the diagnostic log: its video id only. */
+        fun MediaItem?.label() = this?.let { LogRedactor.trackLabel(it.toTrack()) } ?: "no track"
 
         /** Errors that point at the stream itself (expired or refused URL, unreadable data). */
         fun PlaybackException.isStreamError() = errorCode in setOf(

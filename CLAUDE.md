@@ -60,8 +60,10 @@ Keep the build **warning-free** (no deprecated APIs).
   first), play a result, auto-play the next result (infinite scroll pages are loaded as needed), loop the results, shuffle mode (auto-next
   picks a random loaded result instead), Discogs search filters on
   their own Filters screen (kept across restarts), and playlists: create, rename, delete, add a
-  song or a whole album, remove songs, play in order or shuffled. No user-built queue, library
-  of tracks, downloads, accounts.
+  song or a whole album, remove songs, play in order or shuffled. Report a problem (Settings):
+  opens a pre-filled GitHub issue with device info and the diagnostic log (`diag/`); the app
+  never posts to GitHub itself (no tokens in the APK). No user-built queue, library of tracks,
+  downloads, accounts.
 - minSdk 29 (Android 10), target/compile SDK 37.
 
 ## Architecture
@@ -71,6 +73,7 @@ engine/      extractor facade (MusicEngine), DownloaderImpl, YoutubeDataSource, 
              PagedList (shared paged results), TrackMatcher, TrackSequence, discogs/
 playback/    PlaybackService (MediaSessionService + ExoPlayer), YoutubeMediaSourceFactory,
              ResolvedCache, PlaybackQueue
+diag/        DiagLog (redacted, size-capped playback log), LogRedactor, IssueReport (GitHub link)
 update/      AppUpdater (self-update from the GitHub "latest" release), AppVersion (semver → versionCode)
 settings/    SettingsStore (Discogs token, loop flag), FiltersStore (Discogs filters),
              PlaylistStore (playlists as JSON), FavoritesMigration (old favorite albums ->
@@ -99,6 +102,15 @@ fetched only when an album is opened or reached by auto-next, and they are cache
 - `engine/potoken/*` + `assets/po_token.html` generate YouTube's proof-of-origin tokens in a
   WebView. Change them only for a concrete YouTube-side reason.
 - Network and extraction run off the main thread (`Dispatchers.IO`); never block the UI.
+
+## Diagnostic log rules
+
+- Log playback-relevant events through `DiagLog` (it also writes to logcat). Users post it in
+  public GitHub issues, so never log titles, artists, search queries, URLs, tokens, the Discogs
+  token or account names: name a track only by `LogRedactor.trackLabel` (its video id).
+  `LogRedactor` is a safety net, not a licence to log personal data.
+- The log file is capped (`DiagLog.MAX_CHARS`, then the older half is dropped); don't log per
+  buffer/progress tick.
 
 ## UI / design system rules
 

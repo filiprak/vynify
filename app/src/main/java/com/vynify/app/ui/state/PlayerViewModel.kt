@@ -9,6 +9,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.vynify.app.diag.DiagLog
+import com.vynify.app.diag.LogRedactor
 import com.vynify.app.engine.MusicEngine
 import com.vynify.app.engine.ResolvedTrack
 import com.vynify.app.engine.Track
@@ -136,6 +138,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                DiagLog.w("Player", "Could not play ${LogRedactor.trackLabel(track)}", e)
                 // Drop the previous track's items, so Next / Previous / Play act on the track
                 // shown (Play tries it again) instead of the old queue
                 controller?.run {

@@ -25,6 +25,7 @@ import androidx.compose.ui.text.withLink
 import com.vynify.app.ui.components.PillButton
 import com.vynify.app.ui.components.SecretField
 import com.vynify.app.ui.components.TopBar
+import com.vynify.app.ui.state.ReportStatus
 import com.vynify.app.ui.state.SettingsUiState
 import com.vynify.app.ui.state.TokenStatus
 import com.vynify.app.ui.state.UpdateStatus
@@ -43,6 +44,8 @@ fun SettingsScreen(
     onCheckUpdate: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
+    onReportIssue: () -> Unit,
+    onClearLog: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = VynifyTheme.colors
@@ -95,6 +98,9 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(spacing.lg))
             UpdatesSection(state, onCheckUpdate, onDownloadUpdate, onInstallUpdate)
+
+            Spacer(Modifier.height(spacing.lg))
+            ReportSection(state.reportStatus, onReportIssue, onClearLog)
         }
     }
 }
@@ -139,6 +145,47 @@ private fun UpdatesSection(
                     "Downloaded. Android will ask you to confirm the update." to false
                 }
             is UpdateStatus.Failed -> s.message to true
+            else -> null to false
+        }
+        message?.let {
+            Text(it, style = VynifyTheme.type.bodySmall, color = if (isError) colors.error else colors.textSecondary)
+        }
+    }
+}
+
+/** "Report a problem": a pre-filled GitHub issue with the anonymous diagnostic log. */
+@Composable
+private fun ReportSection(status: ReportStatus, onReport: () -> Unit, onClear: () -> Unit) {
+    val colors = VynifyTheme.colors
+    val spacing = VynifyTheme.spacing
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+        Text("Report a problem", style = VynifyTheme.type.title, color = colors.textPrimary)
+        Text(
+            "Opens a new GitHub issue with the app version, your Android version and phone model, " +
+                "and a log of recent playback errors. The log never contains song titles, searches, " +
+                "links, IP addresses or tokens; a failing track appears only by its YouTube video id. " +
+                "You can read and edit everything before you submit it (needs a GitHub account).",
+            style = VynifyTheme.type.bodySmall,
+            color = colors.textSecondary,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+            PillButton(
+                if (status == ReportStatus.Preparing) "Preparing…" else "Report issue",
+                onClick = onReport,
+                enabled = status != ReportStatus.Preparing,
+            )
+            PillButton("Clear log", onClick = onClear, primary = false)
+        }
+        val (message, isError) = when (status) {
+            is ReportStatus.Opened ->
+                if (status.copied) {
+                    "The log was too long for the link, so the issue has its newest part. The full log " +
+                        "is on the clipboard: paste it into the issue if it helps." to false
+                } else {
+                    "Opened in your browser." to false
+                }
+            ReportStatus.Cleared -> "Log cleared." to false
+            is ReportStatus.Failed -> status.message to true
             else -> null to false
         }
         message?.let {

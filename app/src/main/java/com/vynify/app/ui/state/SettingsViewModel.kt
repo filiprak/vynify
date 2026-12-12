@@ -1,11 +1,19 @@
 package com.vynify.app.ui.state
 
 import android.app.Application
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.os.Build
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vynify.app.BuildConfig
+import com.vynify.app.diag.DiagLog
+import com.vynify.app.diag.IssueReport
 import com.vynify.app.engine.discogs.DiscogsApi
 import com.vynify.app.settings.SettingsStore
 import com.vynify.app.update.AppUpdate
@@ -38,6 +46,16 @@ sealed interface UpdateStatus {
     data class Failed(val message: String) : UpdateStatus
 }
 
+/** "Report a problem": opening a pre-filled GitHub issue. */
+sealed interface ReportStatus {
+    data object Idle : ReportStatus
+    data object Preparing : ReportStatus
+    /** [copied]: the log didn't fit in the link, so the whole log is on the clipboard. */
+    data class Opened(val copied: Boolean) : ReportStatus
+    data object Cleared : ReportStatus
+    data class Failed(val message: String) : ReportStatus
+}
+
 data class SettingsUiState(
     val tokenStatus: TokenStatus = TokenStatus.None,
     val saved: Boolean = false,
@@ -47,6 +65,7 @@ data class SettingsUiState(
     val updatesSupported: Boolean = !BuildConfig.DEBUG,
     /** Shown after sending the user to allow installs from Vynify. */
     val needsInstallPermission: Boolean = false,
+    val reportStatus: ReportStatus = ReportStatus.Idle,
 )
 
 class SettingsViewModel(app: Application) : AndroidViewModel(app) {
@@ -132,6 +151,37 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }
         _state.update { it.copy(needsInstallPermission = false) }
         context.startActivity(AppUpdater.installIntent(context, ready.apk))
+    }
+
+    /** Opens a new GitHub issue pre-filled with device info and the diagnostic log. */
+    fun reportIssue() {
+        if (_state.value.reportStatus == ReportStatus.Preparing) return
+        _state.update { it.copy(reportStatus = ReportStatus.Preparing) }
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            val device = listOf(
+                "Vynify ${BuildConfig.VERSION_NAME} (NewPipe Extractor ${BuildConfig.EXTRACTOR_VERSION})",
+                "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}",
+            )
+            val log = DiagLog.read()
+            val link = IssueReport.link("Problem report (Vynify ${BuildConfig.VERSION_NAME})", device, log)
+            if (link.truncated) {
+                context.getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("Vynify log", IssueReport.fullText(device, log)))
+            }
+            val status = try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, link.url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                ReportStatus.Opened(copied = link.truncated)
+            } catch (_: ActivityNotFoundException) {
+                ReportStatus.Failed("No browser found to open GitHub.")
+            }
+            _state.update { it.copy(reportStatus = status) }
+        }
+    }
+
+    fun clearLog() {
+        DiagLog.clear()
+        _state.update { it.copy(reportStatus = ReportStatus.Cleared) }
     }
 
     private fun check(value: String) {

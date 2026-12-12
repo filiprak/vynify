@@ -71,6 +71,7 @@ android {
         targetSdk = 37
         versionCode = appVersionCode
         versionName = appVersion
+        buildConfigField("String", "EXTRACTOR_VERSION", "\"${libs.versions.extractor.get()}\"")
     }
 
     signingConfigs {

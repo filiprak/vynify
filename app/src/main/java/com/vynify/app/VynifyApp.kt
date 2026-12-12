@@ -6,6 +6,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import com.vynify.app.diag.DiagLog
 import com.vynify.app.engine.DownloaderImpl
 import com.vynify.app.engine.potoken.PoTokenProviderImpl
 import com.vynify.app.settings.FavoritesMigration
@@ -25,6 +26,7 @@ class VynifyApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        DiagLog.init(this, "Started Vynify ${BuildConfig.VERSION_NAME}")
         SettingsStore.init(this)
         FiltersStore.init(this)
         PlaylistStore.init(this)

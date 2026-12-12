@@ -18,6 +18,7 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import java.time.Instant
 import com.vynify.app.BuildConfig
+import com.vynify.app.diag.DiagLog
 import com.vynify.app.engine.DownloaderImpl
 
 class PoTokenWebView private constructor(
@@ -54,7 +55,7 @@ class PoTokenWebView private constructor(
 
                     val fmt = "\"${m.message()}\", source: ${m.sourceId()} (${m.lineNumber()})"
                     val exception = BadWebViewException(fmt)
-                    Log.e(TAG, "This WebView implementation is broken: $fmt")
+                    DiagLog.e(TAG, "This WebView implementation is broken: $fmt")
 
                     onInitializationErrorCloseAndCancel(exception)
                     popAllPoTokenEmitters().forEach { (_, emitter) -> emitter.onError(exception) }
@@ -363,7 +364,7 @@ class PoTokenWebView private constructor(
     //endregion
 
     companion object : PoTokenGenerator.Factory {
-        private val TAG = PoTokenWebView::class.simpleName
+        private val TAG = PoTokenWebView::class.simpleName ?: "PoTokenWebView"
 
         // Public API key used by BotGuard, which has been got by looking at BotGuard requests
         private const val GOOGLE_API_KEY = "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw" // NOSONAR

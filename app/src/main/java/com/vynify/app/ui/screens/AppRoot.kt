@@ -222,6 +222,8 @@ fun AppRoot(
                 onCheckUpdate = settingsViewModel::checkForUpdate,
                 onDownloadUpdate = settingsViewModel::downloadUpdate,
                 onInstallUpdate = settingsViewModel::install,
+                onReportIssue = settingsViewModel::reportIssue,
+                onClearLog = settingsViewModel::clearLog,
             )
         }
 

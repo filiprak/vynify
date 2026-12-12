@@ -5,6 +5,7 @@ import android.os.Looper
 import android.util.Log
 import com.vynify.app.VynifyApp
 import com.vynify.app.BuildConfig
+import com.vynify.app.diag.DiagLog
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.services.youtube.InnertubeClientRequestInfo
 import org.schabi.newpipe.extractor.services.youtube.PoTokenProvider
@@ -12,7 +13,7 @@ import org.schabi.newpipe.extractor.services.youtube.PoTokenResult
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
 
 object PoTokenProviderImpl : PoTokenProvider {
-    val TAG = PoTokenProviderImpl::class.simpleName
+    val TAG = PoTokenProviderImpl::class.simpleName ?: "PoTokenProvider"
     private val webViewSupported by lazy {
         try {
             android.webkit.CookieManager.getInstance()
@@ -39,7 +40,7 @@ object PoTokenProviderImpl : PoTokenProvider {
             // RxJava's Single wraps exceptions into RuntimeErrors, so we need to unwrap them here
             when (val cause = e.cause) {
                 is BadWebViewException -> {
-                    Log.e(TAG, "Could not obtain poToken because WebView is broken", e)
+                    DiagLog.e(TAG, "Could not obtain poToken because WebView is broken", e)
                     webViewBadImpl = true
                     return null
                 }
@@ -114,7 +115,7 @@ object PoTokenProviderImpl : PoTokenProvider {
                 // retry, this time recreating the [webPoTokenGenerator] from scratch;
                 // this might happen for example if the app goes in the background and the WebView
                 // content is lost
-                Log.e(TAG, "Failed to obtain poToken, retrying", throwable)
+                DiagLog.e(TAG, "Failed to obtain poToken, retrying", throwable)
                 return getWebClientPoToken(videoId = videoId, forceRecreate = true)
             }
         }

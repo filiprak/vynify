@@ -23,6 +23,9 @@ Playback continues through the search results, optionally in a loop.
   ([generate one here](https://www.discogs.com/settings/developers)).
 - **Playlists**: add songs, or whole albums from Discogs, and play them in order or
   shuffled.
+- **Report a problem** (Settings) opens a pre-filled GitHub issue with an anonymous playback
+  log: errors and video ids only, never titles, searches, links, IP addresses or tokens. You
+  review it before submitting (needs a GitHub account).
 - Kotlin, Jetpack Compose, Media3 (ExoPlayer + MediaSession)
 - On-device YouTube extraction: no YouTube API keys, no accounts
 - Android 10+ (API 29)
