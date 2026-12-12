@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -95,13 +94,7 @@ fun NowPlayingScreen(
     ) {
         Row(Modifier.fillMaxWidth().padding(vertical = spacing.sm), verticalAlignment = Alignment.CenterVertically) {
             IconAction(Icons.Rounded.KeyboardArrowDown, "Close player", onCollapse, size = VynifyTheme.sizes.iconLarge)
-            Text(
-                "Now playing",
-                style = VynifyTheme.type.label,
-                color = colors.textPrimary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f),
-            )
+            Spacer(Modifier.weight(1f))
             IconAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to playlist", onAddToPlaylist)
             IconAction(
                 Icons.Rounded.Shuffle,
