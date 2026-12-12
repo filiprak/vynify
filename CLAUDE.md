@@ -22,13 +22,14 @@ export JAVA_HOME=$(ls -d ~/.jdks/jdk-21*) ANDROID_HOME=~/Android/Sdk
 - `app/build.gradle.kts` signs releases from CI env vars (`VYNIFY_KEYSTORE_FILE`,
   `VYNIFY_KEYSTORE_PASSWORD`, `VYNIFY_KEY_ALIAS`, `VYNIFY_KEY_PASSWORD`), else the local
   properties file, else falls back to the debug key.
-- `.github/workflows/android.yml` runs tests and builds the signed release APK on every push/PR
-  (unzipped artifact `vynify-<version>.apk`, kept 30 days). The version comes from the
-  `VERSION` file (see **Versioning** below).
+- `.github/workflows/android.yml` runs the unit tests on every push/PR. It builds the signed
+  release APK (unzipped artifact `vynify-<version>.apk`, kept 30 days) only for `v*` tags or
+  when `VERSION` is higher than the version of the published "latest" release; otherwise
+  it stops after the tests. The version comes from the `VERSION` file (see **Versioning**).
 - Every push to `master` moves the `latest` tag and replaces `vynify.apk` in the rolling
   **"latest"** pre-release. Public download URL (linked in README, keep it stable):
   `https://github.com/filiprak/vynify/releases/download/latest/vynify.apk`.
-  A push whose `VERSION` isn't higher than the published one is built but not published.
+  A push whose `VERSION` isn't higher than the published one only runs the tests.
   Pushing a `v*` tag creates a permanent versioned release; the tag must be `v` + `VERSION`.
 - Settings → Updates (`update/AppUpdater`) reads that release through the GitHub API: the
   version is in its title `Latest build (1.2.3)` (versionCode derived by `AppVersion`), and
