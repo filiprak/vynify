@@ -122,21 +122,28 @@ network-dependent tests out of the suite.
 `versionCode = major * 1_000_000 + minor * 1_000 + patch` from it (`app/build.gradle.kts`, kept
 in step with `update/AppVersion.kt`), so minor and patch stay ≤ 999.
 
-**Every commit bumps `VERSION`**, in that same commit, by its Conventional Commit type:
+A higher `VERSION` is what makes CI build and publish a new APK (see Signing & CI), so
+**bump `VERSION` only when a commit changes the shipped app**: its code, resources, manifest,
+dependencies or anything else in the build that ends up in the APK. Then bump it in that same
+commit, by its Conventional Commit type:
 - breaking change (`!` / `BREAKING CHANGE:`): **major** (`1.4.2` → `2.0.0`)
 - `feat`: **minor** (`1.4.2` → `1.5.0`)
-- any other type (`fix`, `perf`, `refactor`, `docs`, `build`, `ci`, `chore`, ...): **patch**
-  (`1.4.2` → `1.4.3`)
+- any other type (`fix`, `perf`, `refactor`, `build`, ...): **patch** (`1.4.2` → `1.4.3`)
 
-When several commits are made in a row, bump from the previous commit's version, once per
-commit. The commit message summary ends with the new version in parentheses (see Commits).
+**Don't bump** for changes that leave the APK as it is: `docs` (README, `docs/` website,
+`CLAUDE.md`, `DESIGN.md`), `ci` (workflows), `test` (unit tests only), `chore` (tooling) or
+`style`. Such commits only run the unit tests in CI.
+
+When several bumping commits are made in a row, bump from the previous commit's version, once
+per commit. A bumping commit's summary ends with the new version in parentheses; a commit that
+doesn't bump has no version suffix (see Commits).
 
 ## Commits
 
 Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
 
 ```
-<type>(<optional scope>): <summary> (<new version>)
+<type>(<optional scope>): <summary> [(<new version>)]
 
 <optional body: what and why, wrapped at 72 chars>
 
@@ -149,8 +156,9 @@ Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
 - **Scopes** (optional, match the architecture): `engine`, `potoken`, `discogs`, `playback`,
   `ui`, `design`, `search`, `player`, `settings`, `deps`, `icon`.
 - **Summary:** imperative mood, lowercase, no trailing period, ≤ 72 chars including the
-  version, which ends it: the `VERSION` this commit bumps to (see Versioning)
-  (`fix(playback): resume after audio focus loss (1.4.3)`, not `Fixed playback.`).
+  version, which ends it when the commit bumps `VERSION` (see Versioning)
+  (`fix(playback): resume after audio focus loss (1.4.3)`, not `Fixed playback.`); without
+  a bump there is no version (`docs: add faq to readme`).
 - Breaking changes: `!` after the type/scope and a `BREAKING CHANGE:` footer.
 - One logical change per commit; build and unit tests must pass at every commit.
 - Dependency bumps: `build(deps): bump media3 to 1.12.0 (1.4.4)`.
