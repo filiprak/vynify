@@ -68,4 +68,72 @@ class TrackMatcherTest {
         val target = track("Déjà Vu", "Beyoncé")
         assertEquals("v", TrackMatcher.best(target, listOf(c("v", "DEJA VU", "Beyonce")))?.url)
     }
+
+    // Real YouTube results for "Dire Straits Money For Nothing" (title, uploader, length)
+    private val moneyForNothingSongs = listOf(
+        c("remaster", "Money For Nothing (Remastered 1996)", "Dire Straits", 506),
+        c("album", "Money For Nothing", "Dire Straits", 505),
+        c("edit", "Money For Nothing", "Dire Straits", 248),
+        c("karaoke", "Money For Nothing - (Dire Straits)", "Karaoke - Various Artists", 255),
+        c("soundalike", "Money for Nothing (in the style of Dire Straits)", "Pop Music Workshop", 497),
+    )
+
+    @Test
+    fun matchesTheSongWhenTheCatalogListsAnotherEditsLength() {
+        // The Brothers In Arms LP has a 7:04 edit; YouTube Music only has 8:26 and 4:08
+        val target = track("Money For Nothing", "Dire Straits", 424)
+        assertEquals("remaster", TrackMatcher.best(target, moneyForNothingSongs)?.url)
+    }
+
+    @Test
+    fun rejectsKaraokeAndSoundalikesEvenWithoutABetterResult() {
+        val target = track("Money For Nothing", "Dire Straits", 248)
+        val fakes = moneyForNothingSongs.filter { it.url == "karaoke" || it.url == "soundalike" }
+        assertNull(TrackMatcher.best(target, fakes))
+        assertNull(TrackMatcher.best(target.copy(durationSec = 506), fakes))
+    }
+
+    @Test
+    fun rejectsFanEditsWithUnrelatedTitleWords() {
+        val target = track("Money For Nothing", "Dire Straits", 424)
+        val videos = listOf(
+            c("official", "Dire Straits - Money For Nothing (Official Music Video)", "Dire Straits", 279),
+            c("gta", "Dire Straits  - Money for Nothing  - GTA VI Robberies Sequence", "KokiNumberOne", 464),
+            c("reaction", "Dire Straits - Money For Nothing - Reaction Compilation", "Mr Gosling", 794),
+        )
+        assertEquals("official", TrackMatcher.best(target, videos)?.url)
+    }
+
+    @Test
+    fun doesNotPenaliseGuestCreditsOrDecorations() {
+        val target = track("So What", "Miles Davis", 562)
+        val song = c("s", "So What (feat. John Coltrane, Cannonball Adderley & Bill Evans)", "Miles Davis", 563)
+        assertEquals(1.0, TrackMatcher.score(target, song)!!, 1e-9)
+        val video = c("v", "Miles Davis - So What (Official Audio) [HD]", "Miles Davis", 562)
+        assertEquals(1.0, TrackMatcher.score(target, video)!!, 1e-9)
+    }
+
+    @Test
+    fun prefersTheArtistsOwnUploadAndIgnoresBracketedCredits() {
+        val target = track("Stairway To Heaven", "Led Zeppelin", 400)
+        val best = TrackMatcher.best(
+            target,
+            listOf(
+                // A cover crediting the original artist, exactly the catalog's length
+                c("cover", "Stairway to Heaven (led zeppelin)", "Scott D. Davis", 400),
+                c("song", "Stairway to Heaven (Remaster)", "Led Zeppelin", 483),
+            ),
+        )
+        assertEquals("song", best?.url)
+        val byUploader = TrackMatcher.score(target, c("a", "Stairway To Heaven", "Led Zeppelin", 400))!!
+        val inTitle = TrackMatcher.score(target, c("b", "Led Zeppelin - Stairway To Heaven", "Fan", 400))!!
+        assert(byUploader > inTitle)
+    }
+
+    @Test
+    fun keepsVersionWordsThatAreThePerformersName() {
+        // "Live" here is the band, not a live recording
+        val target = track("Lightning Crashes", "Live", 325)
+        assertEquals("s", TrackMatcher.best(target, listOf(c("s", "Lightning Crashes", "Live", 326)))?.url)
+    }
 }
