@@ -87,6 +87,7 @@ Raw palette values sit in `Palette` (internal); never use them from UI code.
 | `SecretField` | Light rounded input for a token, hidden with a show/hide toggle |
 | `YearRangeField` | Left-aligned From / To year pills shaped like `Chip` (4 digits, accent when filled, accent outline when focused), or one Year pill in single mode; clear action when a shown pill holds a year |
 | `RadioGroup` | Row of radio options (ring icon + label), pick exactly one; accent ring on the selected one (year mode) |
+| `SwitchRow` | On/off setting: title (label), optional description (bodySmall, secondary), switch on the right with an accent track when on; the whole row toggles (normalize volume) |
 | `SelectField` | Looks like `TextInput` but picks from a list: value or placeholder, down arrow, clear action once picked (country filter) |
 | `ChoiceDialog` | `AppDialog` with a search input over a list of options, "any" row first, accent on the selected one |
 | `TopBar` | Back arrow + title + optional actions (add to playlist, rename, delete, reset) for screens opened over the list |

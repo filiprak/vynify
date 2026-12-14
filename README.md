@@ -6,7 +6,9 @@
 
 A minimal Android music player: search **YouTube Music** or **YouTube** and play a track, with
 playback continuing in the background (notification, lock-screen and headset controls).
-Playback continues through the search results, optionally in a loop.
+Playback continues through the search results, optionally in a loop. YouTube videos are
+played at about the volume of YouTube Music songs, so the level doesn't jump when one follows
+the other (uses YouTube's loudness data; can be turned off in Settings).
 
 <p align="center">
   <img src="docs/screenshots/discogs.jpg" width="200" alt="Discogs tab: 1980s electronic vinyl albums">

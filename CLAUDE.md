@@ -70,9 +70,10 @@ Keep the build **warning-free** (no deprecated APIs).
 
 ```
 engine/      extractor facade (MusicEngine), DownloaderImpl, YoutubeDataSource, potoken/,
-             PagedList (shared paged results), TrackMatcher, TrackSequence, discogs/
+             PagedList (shared paged results), TrackMatcher, TrackSequence, discogs/,
+             Loudness (YouTube's per-video loudness, read from player responses)
 playback/    PlaybackService (MediaSessionService + ExoPlayer), YoutubeMediaSourceFactory,
-             ResolvedCache, PlaybackQueue
+             ResolvedCache, PlaybackQueue, VolumeNormalizer (per-track gain)
 diag/        DiagLog (redacted, size-capped playback log), LogRedactor, IssueReport (GitHub link)
 update/      AppUpdater (self-update from the GitHub "latest" release), AppVersion (semver → versionCode)
 settings/    SettingsStore (Discogs token, loop flag), FiltersStore (Discogs filters),
@@ -87,7 +88,11 @@ results) and resolves the stream (IO; Discogs tracks are matched to YouTube firs
 song → YouTube video; Discogs' community-linked videos are not used) → `ResolvedCache` → `MediaController` →
 `PlaybackService` → `YoutubeMediaSourceFactory` builds a DASH source from a generated manifest
 (fallback: progressive). On each track transition the service resolves the next result and
-appends it to the player's playlist, so the next track starts without a gap. A playback error is
+appends it to the player's playlist, so the next track starts without a gap. On each transition
+`VolumeNormalizer` brings a YouTube video (not a YouTube Music song; Settings switch, on by
+default) to the level YouTube Music songs typically have (`Loudness.TARGET_DB`, about -10 LUFS),
+using YouTube's `loudnessDb`, which `DownloaderImpl` records since the extractor drops it:
+player volume to cut, a `LoudnessEnhancer` to boost (max +6 dB). A playback error is
 retried (resume from the same position, re-resolving the stream now and then) for up to 30 s,
 then the track is skipped; while offline it waits for the connection instead (`RetryPolicy`).
 

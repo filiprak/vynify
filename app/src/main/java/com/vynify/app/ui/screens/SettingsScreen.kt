@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import com.vynify.app.ui.components.PillButton
 import com.vynify.app.ui.components.SecretField
+import com.vynify.app.ui.components.SwitchRow
 import com.vynify.app.ui.components.TopBar
 import com.vynify.app.ui.state.ReportStatus
 import com.vynify.app.ui.state.SettingsUiState
@@ -47,6 +48,7 @@ fun SettingsScreen(
     onReportIssue: () -> Unit,
     onViewLog: () -> Unit,
     onClearLog: () -> Unit,
+    onNormalizeVolume: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = VynifyTheme.colors
@@ -96,6 +98,16 @@ fun SettingsScreen(
                 is TokenStatus.Invalid -> s.message to true
             }
             Text(status, style = VynifyTheme.type.bodySmall, color = if (isError) colors.error else colors.textSecondary)
+
+            Spacer(Modifier.height(spacing.lg))
+            Text("Playback", style = VynifyTheme.type.title, color = colors.textPrimary)
+            SwitchRow(
+                "Normalize volume",
+                checked = state.normalizeVolume,
+                onCheckedChange = onNormalizeVolume,
+                description = "Plays YouTube videos at about the volume of YouTube Music songs, using " +
+                    "YouTube's loudness data, so the level doesn't jump between them.",
+            )
 
             Spacer(Modifier.height(spacing.lg))
             UpdatesSection(state, onCheckUpdate, onDownloadUpdate, onInstallUpdate)

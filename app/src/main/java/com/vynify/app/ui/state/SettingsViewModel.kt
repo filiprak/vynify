@@ -66,13 +66,19 @@ data class SettingsUiState(
     /** Shown after sending the user to allow installs from Vynify. */
     val needsInstallPermission: Boolean = false,
     val reportStatus: ReportStatus = ReportStatus.Idle,
+    val normalizeVolume: Boolean = true,
 )
 
 class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     /** The token being edited; starts with the saved one. */
     val token = TextFieldState(SettingsStore.discogsToken.value)
 
-    private val _state = MutableStateFlow(SettingsUiState(saved = SettingsStore.discogsToken.value.isNotBlank()))
+    private val _state = MutableStateFlow(
+        SettingsUiState(
+            saved = SettingsStore.discogsToken.value.isNotBlank(),
+            normalizeVolume = SettingsStore.normalizeVolume.value,
+        )
+    )
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
 
     private var checkJob: Job? = null
@@ -93,6 +99,11 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             check(value)
         }
+    }
+
+    fun setNormalizeVolume(enabled: Boolean) {
+        SettingsStore.setNormalizeVolume(enabled)
+        _state.update { it.copy(normalizeVolume = enabled) }
     }
 
     fun remove() {

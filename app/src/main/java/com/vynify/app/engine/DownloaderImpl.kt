@@ -22,7 +22,8 @@ class DownloaderImpl private constructor() : Downloader() {
         .build()
 
     override fun execute(request: Request): Response {
-        val body = request.dataToSend()?.toRequestBody()
+        val data = request.dataToSend()
+        val body = data?.toRequestBody()
         val builder = okhttp3.Request.Builder()
             .method(request.httpMethod(), body)
             .url(request.url())
@@ -37,11 +38,13 @@ class DownloaderImpl private constructor() : Downloader() {
             if (response.code == 429) {
                 throw ReCaptchaException("reCaptcha Challenge requested", request.url())
             }
+            val text = response.body.string()
+            Loudness.record(request.url(), data, text)
             return Response(
                 response.code,
                 response.message,
                 response.headers.toMultimap(),
-                response.body.string(),
+                text,
                 response.request.url.toString()
             )
         }

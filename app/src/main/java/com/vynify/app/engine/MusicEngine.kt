@@ -87,7 +87,7 @@ object MusicEngine {
             durationSec = info.duration.takeIf { it > 0 } ?: track.durationSec,
             thumbnailUrl = track.thumbnailUrl ?: info.thumbnails.bestUrl(),
         )
-        return ResolvedTrack(resolvedTrack, info, audio)
+        return ResolvedTrack(resolvedTrack, info, audio, Loudness[info.id])
     }
 
     /**

@@ -229,6 +229,7 @@ fun AppRoot(
                 onReportIssue = settingsViewModel::reportIssue,
                 onViewLog = { logsOpen = true },
                 onClearLog = settingsViewModel::clearLog,
+                onNormalizeVolume = settingsViewModel::setNormalizeVolume,
             )
         }
 

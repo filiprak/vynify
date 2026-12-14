@@ -50,6 +50,8 @@ data class ResolvedTrack(
     val track: Track,
     val info: StreamInfo,
     val audio: AudioStream,
+    /** YouTube's loudness of the audio relative to its reference level, if known ([Loudness]). */
+    val loudnessDb: Float? = null,
 )
 
 /** No YouTube Music song or YouTube video was close enough to the catalog track. */

@@ -54,6 +54,7 @@ class PlaybackService : MediaSessionService() {
     private var prefetchJob: Job? = null
     private var retryJob: Job? = null
     private lateinit var network: NetworkMonitor
+    private lateinit var normalizer: VolumeNormalizer
 
     /** When the current track started failing (elapsed realtime), 0 if it is not failing. */
     private var failingSince = 0L
@@ -86,6 +87,7 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(QueueListener(player))
+        normalizer = VolumeNormalizer(player)
 
         val openApp = PendingIntent.getActivity(
             this,
@@ -108,6 +110,9 @@ class PlaybackService : MediaSessionService() {
             }
         }
         scope.launch {
+            SettingsStore.normalizeVolume.collect { normalizer.enabled = it }
+        }
+        scope.launch {
             network.online.drop(1).collect { DiagLog.i(TAG, if (it) "Connection is back" else "Connection lost") }
         }
     }
@@ -124,6 +129,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         scope.cancel()
         network.close()
+        normalizer.release()
         session?.run {
             player.release()
             release()
