@@ -30,5 +30,7 @@ class FormatDurationTest {
         assertEquals("YouTube", formatMatch("YouTube", " rhiannon ", "Rhiannon"))
         assertEquals("YouTube", formatMatch("YouTube", null, "Rhiannon"))
         assertEquals(null, formatMatch(null, "Anything", "Rhiannon"))
+        assertEquals("Loading…", formatMatch(null, null, "Rhiannon", matching = true))
+        assertEquals("YouTube", formatMatch("YouTube", null, "Rhiannon", matching = true))
     }
 }

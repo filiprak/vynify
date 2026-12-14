@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import com.vynify.app.engine.Origin
 import com.vynify.app.ui.components.Artwork
 import com.vynify.app.ui.components.IconAction
 import com.vynify.app.ui.components.PlayButtonLarge
@@ -125,7 +126,8 @@ fun NowPlayingScreen(
         Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
             Text(track.title, style = VynifyTheme.type.headline, color = colors.textPrimary, maxLines = 1, modifier = Modifier.basicMarquee())
             Text(track.artist, style = VynifyTheme.type.body, color = colors.textSecondary, maxLines = 1)
-            formatMatch(track.matchSource?.label, track.matchTitle, track.title)?.let { match ->
+            val matching = state.loading && track.origin == Origin.DISCOGS
+            formatMatch(track.matchSource?.label, track.matchTitle, track.title, matching)?.let { match ->
                 Text(
                     match,
                     style = VynifyTheme.type.caption,
