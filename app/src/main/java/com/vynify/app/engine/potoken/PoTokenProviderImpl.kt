@@ -6,6 +6,10 @@ import android.util.Log
 import com.vynify.app.VynifyApp
 import com.vynify.app.BuildConfig
 import com.vynify.app.diag.DiagLog
+import io.reactivex.rxjava3.core.Single
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.services.youtube.InnertubeClientRequestInfo
 import org.schabi.newpipe.extractor.services.youtube.PoTokenProvider
@@ -81,16 +85,23 @@ object PoTokenProviderImpl : PoTokenProvider {
                         false
                     )
                     // close the current webPoTokenGenerator on the main thread
-                    webPoTokenGenerator?.let { Handler(Looper.getMainLooper()).post { it.close() } }
+                    webPoTokenGenerator?.let { closeOnMainThread(it) }
+                    // Until the new one is fully set up, so a failure recreates it next time
+                    webPoTokenGenerator = null
 
                     // create a new webPoTokenGenerator
-                    webPoTokenGenerator = PoTokenWebView
-                        .newPoTokenGenerator(VynifyApp.instance).blockingGet()
+                    val generator = PoTokenWebView
+                        .newPoTokenGenerator(VynifyApp.instance).await(GENERATOR_TIMEOUT_S)
 
                     // The streaming poToken needs to be generated exactly once before generating
                     // any other (player) tokens.
-                    webPoTokenStreamingPot = webPoTokenGenerator!!
-                        .generatePoToken(webPoTokenVisitorData!!).blockingGet()
+                    webPoTokenStreamingPot = try {
+                        generator.generatePoToken(webPoTokenVisitorData!!).await(TOKEN_TIMEOUT_S)
+                    } catch (e: Throwable) {
+                        closeOnMainThread(generator)
+                        throw e
+                    }
+                    webPoTokenGenerator = generator
                 }
 
                 return@synchronized Quadruple(
@@ -105,7 +116,7 @@ object PoTokenProviderImpl : PoTokenProvider {
             // Not using synchronized here, since poTokenGenerator would be able to generate
             // multiple poTokens in parallel if needed. The only important thing is for exactly one
             // visitorData/streaming poToken to be generated before anything else.
-            poTokenGenerator.generatePoToken(videoId).blockingGet()
+            poTokenGenerator.generatePoToken(videoId).await(TOKEN_TIMEOUT_S)
         } catch (throwable: Throwable) {
             if (hasBeenRecreated) {
                 // the poTokenGenerator has just been recreated (and possibly this is already the
@@ -130,4 +141,32 @@ object PoTokenProviderImpl : PoTokenProvider {
 
         return PoTokenResult(visitorData, playerPot, streamingPot)
     }
+
+    private fun closeOnMainThread(generator: PoTokenGenerator) {
+        Handler(Looper.getMainLooper()).post { generator.close() }
+    }
+
+    /**
+     * Like [Single.blockingGet] (same exceptions), but gives up after [seconds]: the generator is
+     * called under [WebPoTokenGenLock], so a WebView that never answers would otherwise hang every
+     * later stream resolution, and the player's loading state with it. The abandoned [Single] is
+     * not disposed, so a late result or error is simply dropped.
+     */
+    private fun <T : Any> Single<T>.await(seconds: Long): T {
+        try {
+            return toFuture().get(seconds, TimeUnit.SECONDS)
+        } catch (e: ExecutionException) {
+            when (val cause = e.cause) {
+                is RuntimeException -> throw cause
+                is Error -> throw cause
+                else -> throw RuntimeException(cause)
+            }
+        } catch (_: TimeoutException) {
+            throw RuntimeException(PoTokenException("No poToken after $seconds s"))
+        }
+    }
+
+    /** Creating a generator loads the WebView and fetches BotGuard's challenge. */
+    private const val GENERATOR_TIMEOUT_S = 30L
+    private const val TOKEN_TIMEOUT_S = 15L
 }

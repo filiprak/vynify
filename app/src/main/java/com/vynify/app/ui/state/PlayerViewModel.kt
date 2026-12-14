@@ -25,6 +25,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,7 +35,7 @@ import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class PlayerUiState(
     val track: Track? = null,
@@ -49,6 +50,9 @@ data class PlayerUiState(
     /** Auto-play a random result instead of the next one. */
     val shuffle: Boolean = false,
 )
+
+/** Starting a track took too long (a hung request, or the player service didn't connect). */
+class PlaybackTimeoutException : Exception("Loading the track took too long. Try again.")
 
 /** Connects to [PlaybackService] via a MediaController and exposes its state to the UI. */
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
@@ -123,7 +127,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         playJob = viewModelScope.launch {
             try {
                 // A tap right after launch may arrive before the service connection is up
-                val c = connected.await()
+                val c = withTimeoutOrNull(STEP_TIMEOUT_MS) { connected.await() }
+                    ?: throw PlaybackTimeoutException()
                 val resolved = resolvePlayable(track, skipUnplayable)
                 ResolvedCache.put(resolved)
                 c.setMediaItem(
@@ -148,7 +153,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(loading = false, error = e.userMessage()) }
             } finally {
                 // A newer tap may have taken over while this one was being cancelled
-                if (playJob === coroutineContext.job) resolving = false
+                if (playJob === coroutineContext.job) finishResolving()
             }
         }
     }
@@ -158,12 +163,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         var skipped = 0
         while (true) {
             try {
-                return withContext(Dispatchers.IO) { MusicEngine.resolve(candidate) }
+                return bounded { MusicEngine.resolve(candidate) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (!skipUnplayable || ++skipped >= PlaybackQueue.MAX_SKIPS) throw e
-                candidate = PlaybackQueue.next(candidate) ?: throw e
+                candidate = bounded { PlaybackQueue.next(candidate) } ?: throw e
                 _state.update { it.copy(track = candidate) }
             }
         }
@@ -184,38 +189,74 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Next result: the one already queued by the service, else resolved now. */
     fun skipNext() {
         val c = controller ?: return
-        val queued = c.currentMediaItem?.mediaId == _state.value.track?.id
-        if (!resolving && queued && c.hasNextMediaItem()) {
+        if (!resolving && c.currentMediaItem != null && c.hasNextMediaItem()) {
             c.seekToNextMediaItem()
             c.resume()
             return
         }
-        val current = _state.value.track ?: return
+        // The controller knows about a skip right away, the UI state only once its events
+        // arrive: after a quick double tap, go on from the track actually loaded
+        val current = (if (resolving) null else c.currentMediaItem?.toTrack()) ?: _state.value.track ?: return
         playJob?.cancel()
         resolving = true
-        _state.update { it.copy(loading = true, error = null) }
+        _state.update { it.copy(track = current, loading = true, error = null) }
         playJob = viewModelScope.launch {
-            val next = try {
-                PlaybackQueue.next(current)
+            var handedOver = false
+            try {
+                val next = bounded { PlaybackQueue.next(current) }
+                if (next != null) {
+                    playJob = null // this job is done; don't let startPlayback cancel it
+                    handedOver = true
+                    startPlayback(next, skipUnplayable = true)
+                }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                null
-            }
-            if (next != null) {
-                playJob = null // this job is done; don't let startPlayback cancel it
-                startPlayback(next, skipUnplayable = true)
-            } else {
-                resolving = false
-                _state.update { it.copy(loading = false) }
+            } catch (e: Exception) {
+                DiagLog.w("Player", "No next track after ${LogRedactor.trackLabel(current)}", e)
+            } finally {
+                if (!handedOver && playJob === coroutineContext.job) finishResolving()
             }
         }
     }
 
-    /** Back to the start of the track, or to the previous one when near its start. */
+    /** The current resolution ended (played, failed or found nothing): loading follows the player again. */
+    private fun finishResolving() {
+        resolving = false
+        if (controller == null) _state.update { it.copy(loading = false) } else syncFromPlayer()
+    }
+
+    /**
+     * Runs [block] (blocking network work) in the background and waits for it at most
+     * [STEP_TIMEOUT_MS]. Cancelling or timing out returns at once instead of waiting for the
+     * blocking call to finish, so neither a hung request nor a pile-up of quick taps can keep
+     * the track loading forever.
+     */
+    private suspend fun <T> bounded(block: suspend () -> T): T {
+        val work = viewModelScope.async(Dispatchers.IO) { block() }
+        try {
+            withTimeoutOrNull(STEP_TIMEOUT_MS) { work.join() } ?: throw PlaybackTimeoutException()
+            return work.await()
+        } finally {
+            work.cancel()
+        }
+    }
+
+    /**
+     * Back to the start of the track, or to the previous one when near its start. While a track
+     * is loading, cancels it and goes back to the start of the one that was playing.
+     */
     fun skipPrevious() {
         val c = controller ?: return
-        if (resolving) return
+        if (resolving) {
+            // Give up on the track being loaded and go back to the one the player still holds
+            playJob?.cancel()
+            playJob = null
+            finishResolving()
+            if (c.currentMediaItem == null) return
+            c.seekTo(0)
+            c.resume()
+            return
+        }
         c.seekToPrevious()
         c.resume()
     }
@@ -272,6 +313,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private companion object {
+        /** Longest wait for one step of starting a track (finding it, resolving its stream). */
+        const val STEP_TIMEOUT_MS = 40_000L
         const val RETRYING = "Playback failed. Retrying…"
         const val FAILED = "Playback failed"
     }

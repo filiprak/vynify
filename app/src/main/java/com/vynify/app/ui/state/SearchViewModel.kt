@@ -353,6 +353,7 @@ internal fun Throwable.userMessage(): String = when (this) {
     is DiscogsAuthException -> message ?: "Check your Discogs token in Settings."
     is DiscogsRateLimitException -> "Discogs is rate-limiting requests. Try again in a minute."
     is NoMatchException -> message ?: "Couldn't find this song on YouTube."
+    is PlaybackTimeoutException -> message ?: "Loading took too long. Try again."
     is org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException ->
         message?.takeIf { it.isNotBlank() } ?: "This track isn't available."
     is org.schabi.newpipe.extractor.exceptions.ReCaptchaException ->
