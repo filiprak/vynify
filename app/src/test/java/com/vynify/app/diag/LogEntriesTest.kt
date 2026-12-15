@@ -47,4 +47,16 @@ class LogEntriesTest {
     fun `empty log has no entries`() {
         assertEquals(emptyList<LogEntry>(), LogEntries.parse(""))
     }
+
+    @Test
+    fun `text turns filtered entries back into the log, oldest first`() {
+        val entries = LogEntries.parse(log)
+        assertEquals(log, LogEntries.text(LogEntries.filter(entries, "", LogLevelFilter.ALL)))
+        assertEquals(
+            "12-01 10:00:02.500 E/Playback: Skipping dQw4w9WgXcQ\n  caused by java.net.SocketException: reset\n" +
+                "12-01 10:00:03.000 F/Crash: Uncaught exception on main",
+            LogEntries.text(LogEntries.filter(entries, "", LogLevelFilter.ERRORS)),
+        )
+        assertEquals("", LogEntries.text(emptyList()))
+    }
 }

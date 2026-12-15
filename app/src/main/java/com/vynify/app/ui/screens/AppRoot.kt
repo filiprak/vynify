@@ -246,6 +246,7 @@ fun AppRoot(
                 query = logsViewModel.query,
                 onLevelChange = logsViewModel::onLevelChange,
                 onRefresh = logsViewModel::refresh,
+                onCopy = logsViewModel::copy,
                 onBack = { logsOpen = false },
             )
         }

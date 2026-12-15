@@ -28,7 +28,7 @@ the other (uses YouTube's loudness data; can be turned off in Settings).
 - **Report a problem** (Settings) opens a pre-filled GitHub issue with an anonymous playback
   log: errors and video ids only, never titles, searches, links, IP addresses or tokens. You
   review it before submitting (needs a GitHub account). **View log** shows the log in the app,
-  filterable by text and level.
+  filterable by text and level, and copies the entries shown to the clipboard.
 - Kotlin, Jetpack Compose, Media3 (ExoPlayer + MediaSession)
 - On-device YouTube extraction: no YouTube API keys, no accounts
 - Android 10+ (API 29)

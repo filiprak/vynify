@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -38,6 +39,7 @@ fun LogsScreen(
     query: TextFieldState,
     onLevelChange: (LogLevelFilter) -> Unit,
     onRefresh: () -> Unit,
+    onCopy: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -53,6 +55,7 @@ fun LogsScreen(
             .systemBarsPadding(),
     ) {
         TopBar("Diagnostic log", onBack) {
+            IconAction(Icons.Rounded.ContentCopy, "Copy shown entries", onCopy, enabled = state.entries.isNotEmpty())
             IconAction(Icons.Rounded.Refresh, "Reload", onRefresh)
         }
         Column(
@@ -67,7 +70,8 @@ fun LogsScreen(
             }
             if (!state.loading && state.total > 0) {
                 Text(
-                    "${state.entries.size} of ${state.total} entries, newest first",
+                    state.copied?.let { "Copied $it ${if (it == 1) "entry" else "entries"} to the clipboard" }
+                        ?: "${state.entries.size} of ${state.total} entries, newest first",
                     style = VynifyTheme.type.caption,
                     color = colors.textSecondary,
                 )

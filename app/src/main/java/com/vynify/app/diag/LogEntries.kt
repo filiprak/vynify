@@ -57,4 +57,13 @@ object LogEntries {
                 )
         }
     }
+
+    /** [entries] (newest first, as [filter] gives them) back as log text, oldest first. */
+    fun text(entries: List<LogEntry>): String = entries.asReversed().joinToString("\n") { entry ->
+        buildString {
+            if (entry.time.isNotEmpty()) append(entry.time).append(' ').append(entry.level).append('/').append(entry.tag).append(": ")
+            append(entry.message)
+            if (entry.details.isNotEmpty()) append('\n').append(entry.details)
+        }
+    }
 }
