@@ -23,12 +23,12 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
  * Builds media sources for YouTube audio streams:
  * progressive streams are wrapped in a generated DASH manifest (so ExoPlayer fetches small
  * ranges, which YouTube throttles far less), falling back to a plain progressive source.
+ * Each item's data sources renew its stream URL when YouTube refuses it ([RenewableStream]).
  */
 @UnstableApi
 class YoutubeMediaSourceFactory : MediaSource.Factory {
 
-    private val dashDataSource = YoutubeDataSource.Factory(rangeParameterEnabled = true, rnParameterEnabled = true)
-    private val progressiveDataSource = YoutubeDataSource.Factory(rangeParameterEnabled = false, rnParameterEnabled = true)
+    private val progressiveDataSource = progressiveDataSource(streamUrls = null)
 
     private var drmProvider: DrmSessionManagerProvider? = null
     private var loadErrorPolicy: LoadErrorHandlingPolicy? = null
@@ -55,6 +55,7 @@ class YoutubeMediaSourceFactory : MediaSource.Factory {
                 "${audio.format?.name} ${audio.averageBitrate} kbps",
         )
 
+        val streamUrls = RenewableStream(resolved)
         if (itag != null) {
             try {
                 val manifest = when (audio.deliveryMethod) {
@@ -69,6 +70,11 @@ class YoutubeMediaSourceFactory : MediaSource.Factory {
                         Uri.parse(audio.content),
                         ByteArrayInputStream(manifest.toByteArray()),
                     )
+                    val dashDataSource = YoutubeDataSource.Factory(
+                        rangeParameterEnabled = true,
+                        rnParameterEnabled = true,
+                        streamUrls = streamUrls,
+                    )
                     return DashMediaSource.Factory(DefaultDashChunkSource.Factory(dashDataSource), dashDataSource)
                         .applyCommon()
                         .createMediaSource(parsed, mediaItem)
@@ -77,11 +83,14 @@ class YoutubeMediaSourceFactory : MediaSource.Factory {
                 DiagLog.w(TAG, "DASH manifest generation failed, falling back to progressive", e)
             }
         }
-        return progressive(mediaItem.buildUpon().setUri(audio.content).build())
+        return progressive(mediaItem.buildUpon().setUri(audio.content).build(), progressiveDataSource(streamUrls))
     }
 
-    private fun progressive(item: MediaItem): MediaSource =
-        ProgressiveMediaSource.Factory(progressiveDataSource).applyCommon().createMediaSource(item)
+    private fun progressiveDataSource(streamUrls: YoutubeDataSource.StreamUrls?) =
+        YoutubeDataSource.Factory(rangeParameterEnabled = false, rnParameterEnabled = true, streamUrls = streamUrls)
+
+    private fun progressive(item: MediaItem, dataSource: YoutubeDataSource.Factory = progressiveDataSource): MediaSource =
+        ProgressiveMediaSource.Factory(dataSource).applyCommon().createMediaSource(item)
 
     private fun <T : MediaSource.Factory> T.applyCommon(): T = apply {
         drmProvider?.let { setDrmSessionManagerProvider(it) }

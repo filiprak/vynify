@@ -8,6 +8,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource.HttpDataSourceException
+import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
 import androidx.media3.datasource.TransferListener
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.getVisionOsUserAgent
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.isVisionOsStreamingUrl
@@ -24,12 +25,16 @@ import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.isWebS
  * - A response that ends before all expected bytes arrived (YouTube sometimes closes it early)
  *   fails the read instead of looking like the end of the media: the player then retries from
  *   where it stopped rather than ending the track early and jumping to the next one.
+ * - A stream URL that YouTube refuses (HTTP 403: expired, or cut off after a while) is swapped
+ *   for a fresh one from [StreamUrls], and the request made again, while the player keeps
+ *   playing what it has buffered. Later requests use the fresh URL.
  */
 @UnstableApi
 class YoutubeDataSource private constructor(
     private val upstream: DefaultHttpDataSource,
     private val rangeParameterEnabled: Boolean,
     private val rnParameterEnabled: Boolean,
+    private val streamUrls: StreamUrls?,
 ) : DataSource by upstream {
 
     private var requestNumber = 0L
@@ -40,8 +45,32 @@ class YoutubeDataSource private constructor(
     private var bytesRead = 0L
 
     override fun open(dataSpec: DataSpec): Long {
+        val requested = dataSpec.uri.toString()
+        val url = streamUrls?.takeIf { isStreamingUrl(requested) }?.current() ?: requested
+        val opened = try {
+            open(dataSpec, url)
+        } catch (e: InvalidResponseCodeException) {
+            if (e.responseCode != 403 || streamUrls == null || !isStreamingUrl(url)) throw e
+            upstream.close()
+            val fresh = streamUrls.renew(url) ?: throw e
+            open(dataSpec, fresh)
+        }
+        openedSpec = dataSpec
+        bytesRead = 0
+        expectedBytes = expectedLength(
+            requestedPosition = dataSpec.position,
+            requestedLength = dataSpec.length,
+            contentRange = upstream.responseHeaders.entries
+                .firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }
+                ?.value?.firstOrNull(),
+        )
+        return opened
+    }
+
+    /** Opens [dataSpec] from [streamUrl] (its own URL, or a fresh one for the same stream). */
+    private fun open(dataSpec: DataSpec, streamUrl: String): Long {
         val request = rewriteRequest(
-            url = dataSpec.uri.toString(),
+            url = streamUrl,
             position = dataSpec.position,
             length = dataSpec.length,
             requestNumber = requestNumber,
@@ -74,17 +103,7 @@ class YoutubeDataSource private constructor(
             .setHttpBody(POST_BODY)
             .setHttpRequestHeaders(headers)
             .build()
-        val opened = upstream.open(rewritten)
-        openedSpec = dataSpec
-        bytesRead = 0
-        expectedBytes = expectedLength(
-            requestedPosition = dataSpec.position,
-            requestedLength = dataSpec.length,
-            contentRange = upstream.responseHeaders.entries
-                .firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }
-                ?.value?.firstOrNull(),
-        )
-        return opened
+        return upstream.open(rewritten)
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
@@ -110,10 +129,30 @@ class YoutubeDataSource private constructor(
         upstream.close()
     }
 
+    /**
+     * The URL of the one stream a [Factory]'s data sources fetch, which can be renewed when
+     * YouTube refuses it. Every `videoplayback` request of those data sources is for that stream.
+     */
+    interface StreamUrls {
+        /** The URL to fetch the stream from now: the latest renewed one, else null (as requested). */
+        fun current(): String?
+
+        /**
+         * A fresh URL for the stream after YouTube refused [refusedUrl], or null to give up (the
+         * player then reports the error). Called on a loading thread; may block.
+         */
+        fun renew(refusedUrl: String): String?
+    }
+
+    /**
+     * @param streamUrls renews the stream's URL when YouTube refuses it; only for data sources
+     *     that fetch a single stream (one media item's)
+     */
     class Factory(
         private val rangeParameterEnabled: Boolean,
         private val rnParameterEnabled: Boolean,
         private val transferListener: TransferListener? = null,
+        private val streamUrls: StreamUrls? = null,
     ) : DataSource.Factory {
         override fun createDataSource(): DataSource {
             val http = DefaultHttpDataSource.Factory()
@@ -121,7 +160,7 @@ class YoutubeDataSource private constructor(
                 .setAllowCrossProtocolRedirects(true)
                 .createDataSource()
             transferListener?.let { http.addTransferListener(it) }
-            return YoutubeDataSource(http, rangeParameterEnabled, rnParameterEnabled)
+            return YoutubeDataSource(http, rangeParameterEnabled, rnParameterEnabled, streamUrls)
         }
     }
 
@@ -149,8 +188,7 @@ class YoutubeDataSource private constructor(
             rangeParameterEnabled: Boolean,
             rnParameterEnabled: Boolean,
         ): RewrittenRequest {
-            val path = runCatching { java.net.URI(url).path }.getOrNull().orEmpty()
-            if (!path.startsWith("/videoplayback")) {
+            if (!isStreamingUrl(url)) {
                 return RewrittenRequest(url, position, length, consumedRequestNumber = false)
             }
             var newUrl = url
@@ -168,6 +206,10 @@ class YoutubeDataSource private constructor(
             }
             return RewrittenRequest(newUrl, 0L, unset, consumed)
         }
+
+        /** Whether [url] fetches media (`/videoplayback`), not e.g. a manifest or a thumbnail. */
+        fun isStreamingUrl(url: String): Boolean =
+            runCatching { java.net.URI(url).path }.getOrNull().orEmpty().startsWith("/videoplayback")
 
         /**
          * How many bytes a request for [requestedLength] bytes from [requestedPosition] must

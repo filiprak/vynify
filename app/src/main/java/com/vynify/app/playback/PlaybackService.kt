@@ -17,6 +17,7 @@ import com.vynify.app.MainActivity
 import com.vynify.app.diag.DiagLog
 import com.vynify.app.diag.LogRedactor
 import com.vynify.app.engine.MusicEngine
+import com.vynify.app.engine.NoMatchException
 import com.vynify.app.engine.ResolvedTrack
 import com.vynify.app.engine.Track
 import com.vynify.app.settings.SettingsStore
@@ -298,7 +299,8 @@ class PlaybackService : MediaSessionService() {
                 throw e
             } catch (e: Exception) {
                 // Not on YouTube or not playable: skip to the following result
-                DiagLog.w(TAG, "Skipping unplayable ${LogRedactor.trackLabel(candidate)}", e)
+                if (e is NoMatchException) DiagLog.i(TAG, "Skipping ${LogRedactor.trackLabel(candidate)}: not on YouTube")
+                else DiagLog.w(TAG, "Skipping unplayable ${LogRedactor.trackLabel(candidate)}", e)
                 candidate = PlaybackQueue.next(candidate)
             }
         }

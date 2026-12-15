@@ -73,7 +73,7 @@ engine/      extractor facade (MusicEngine), DownloaderImpl, YoutubeDataSource, 
              PagedList (shared paged results), TrackMatcher, TrackSequence, discogs/,
              Loudness (YouTube's per-video loudness, read from player responses)
 playback/    PlaybackService (MediaSessionService + ExoPlayer), YoutubeMediaSourceFactory,
-             ResolvedCache, PlaybackQueue, VolumeNormalizer (per-track gain)
+             RenewableStream, ResolvedCache, PlaybackQueue, VolumeNormalizer (per-track gain)
 diag/        DiagLog (redacted, size-capped playback log), LogRedactor, IssueReport (GitHub link)
 update/      AppUpdater (self-update from the GitHub "latest" release), AppVersion (semver → versionCode)
 settings/    SettingsStore (Discogs token, loop flag), FiltersStore (Discogs filters),
@@ -92,7 +92,9 @@ appends it to the player's playlist, so the next track starts without a gap. On 
 `VolumeNormalizer` brings a YouTube video (not a YouTube Music song; Settings switch, on by
 default) to the level YouTube Music songs typically have (`Loudness.TARGET_DB`, about -10 LUFS),
 using YouTube's `loudnessDb`, which `DownloaderImpl` records since the extractor drops it:
-player volume to cut, a `LoudnessEnhancer` to boost (max +6 dB). A playback error is
+player volume to cut, a `LoudnessEnhancer` to boost (max +6 dB). A stream URL YouTube refuses (HTTP 403: expired, or cut off after about a minute)
+is renewed inside the data source (`RenewableStream`: same itag and length, fresh URL), so
+playback goes on from the buffer without an error. A playback error is
 retried (resume from the same position, re-resolving the stream now and then) for up to 30 s,
 then the track is skipped; while offline it waits for the connection instead (`RetryPolicy`).
 
