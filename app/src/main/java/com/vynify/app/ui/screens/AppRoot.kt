@@ -228,7 +228,9 @@ fun AppRoot(
                 onInstallUpdate = settingsViewModel::install,
                 onReportIssue = settingsViewModel::reportIssue,
                 onViewLog = { logsOpen = true },
-                onClearLog = settingsViewModel::clearLog,
+                onClearLog = settingsViewModel::askClearLog,
+                onConfirmClearLog = settingsViewModel::clearLog,
+                onDismissClearLog = settingsViewModel::dismissClearLog,
                 onNormalizeVolume = settingsViewModel::setNormalizeVolume,
             )
         }

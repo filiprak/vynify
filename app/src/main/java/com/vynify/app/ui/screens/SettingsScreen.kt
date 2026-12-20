@@ -22,6 +22,7 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
+import com.vynify.app.ui.components.AppDialog
 import com.vynify.app.ui.components.PillButton
 import com.vynify.app.ui.components.SecretField
 import com.vynify.app.ui.components.SwitchRow
@@ -48,6 +49,8 @@ fun SettingsScreen(
     onReportIssue: () -> Unit,
     onViewLog: () -> Unit,
     onClearLog: () -> Unit,
+    onConfirmClearLog: () -> Unit,
+    onDismissClearLog: () -> Unit,
     onNormalizeVolume: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -114,6 +117,24 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(spacing.lg))
             ReportSection(state.reportStatus, onReportIssue, onViewLog, onClearLog)
+        }
+    }
+
+    if (state.confirmClearLog) {
+        AppDialog(
+            "Clear the log?",
+            onDismissClearLog,
+            buttons = {
+                PillButton("Cancel", onDismissClearLog, primary = false)
+                PillButton("Clear", onConfirmClearLog)
+            },
+        ) {
+            Text(
+                "Deletes the diagnostic log. A problem you report afterwards won't include what happened before.",
+                style = VynifyTheme.type.bodySmall,
+                color = VynifyTheme.colors.textSecondary,
+                modifier = Modifier.padding(horizontal = VynifyTheme.spacing.lg),
+            )
         }
     }
 }

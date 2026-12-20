@@ -66,6 +66,8 @@ data class SettingsUiState(
     /** Shown after sending the user to allow installs from Vynify. */
     val needsInstallPermission: Boolean = false,
     val reportStatus: ReportStatus = ReportStatus.Idle,
+    /** "Clear log" was tapped: ask before deleting the diagnostic log. */
+    val confirmClearLog: Boolean = false,
     val normalizeVolume: Boolean = true,
 )
 
@@ -190,9 +192,17 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun askClearLog() {
+        _state.update { it.copy(confirmClearLog = true) }
+    }
+
+    fun dismissClearLog() {
+        _state.update { it.copy(confirmClearLog = false) }
+    }
+
     fun clearLog() {
         DiagLog.clear()
-        _state.update { it.copy(reportStatus = ReportStatus.Cleared) }
+        _state.update { it.copy(confirmClearLog = false, reportStatus = ReportStatus.Cleared) }
     }
 
     private fun check(value: String) {
