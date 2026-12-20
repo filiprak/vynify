@@ -72,7 +72,7 @@ jobs:
           sed -i "s/^extractor = \".*\"$/extractor = \"$LATEST\"/" gradle/libs.versions.toml
           sed -i "s/^nanojson = \".*\"$/nanojson = \"$NANOJSON\"/" gradle/libs.versions.toml
           # build(deps) is a patch bump (see CLAUDE.md, Versioning)
-          IFS=. read -r MAJOR MINOR PATCH < <(tr -d '[:space:]' < VERSION)
+          IFS=. read -r MAJOR MINOR PATCH <<< "$(tr -d '[:space:]' < VERSION)"
           NEW_VERSION="$MAJOR.$MINOR.$((PATCH + 1))"
           echo "$NEW_VERSION" > VERSION
           echo "NEW_VERSION=$NEW_VERSION" >> "$GITHUB_ENV"
