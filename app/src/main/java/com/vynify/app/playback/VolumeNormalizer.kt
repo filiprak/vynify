@@ -8,12 +8,12 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.vynify.app.diag.DiagLog
 import com.vynify.app.diag.LogRedactor
 import com.vynify.app.engine.Loudness
-import com.vynify.app.engine.MatchSource
 import java.util.Locale
 
 /**
- * Plays YouTube videos at about the loudness of YouTube Music songs ([Loudness.TARGET_DB]),
- * using YouTube's measurement of each one ([Loudness]); YouTube Music songs play as they are. Loud videos are turned down with the player's volume, quiet ones turned up with
+ * Plays every track, YouTube Music song or YouTube video, at one standard loudness
+ * ([Loudness.TARGET_DB]), using YouTube's measurement of each one ([Loudness]). Loud tracks are
+ * turned down with the player's volume, quiet ones turned up with
  * a [LoudnessEnhancer] on the player's audio session (its limiter keeps peaks from clipping).
  * The gain changes on each track transition. When [enabled] is off, tracks play as they are.
  */
@@ -49,21 +49,14 @@ class VolumeNormalizer(private val player: ExoPlayer) : Player.Listener {
     private fun apply(item: MediaItem?) {
         val resolved = item?.let { ResolvedCache[it.mediaId] }
         val loudness = resolved?.loudnessDb
-        // YouTube Music songs come mastered for an album and play as they are, like on YouTube
-        // Music; only YouTube videos, uploaded at any level, are corrected
-        val music = resolved?.track?.matchSource == MatchSource.YOUTUBE_MUSIC
-        val gain = if (enabled && !music) Loudness.gainDb(loudness) else 0f
+        val gain = if (enabled) Loudness.gainDb(loudness) else 0f
         player.volume = Loudness.volume(gain)
         setBoost(Loudness.boostMillibels(gain))
         if (item != null) {
             DiagLog.i(
                 TAG,
                 "${LogRedactor.trackLabel(item.toTrack())}: loudness ${loudness?.let { "${it.oneDecimal()} dB" } ?: "unknown"}, " +
-                    "gain ${gain.oneDecimal()} dB" + when {
-                        !enabled -> " (normalization off)"
-                        music -> " (YouTube Music: not corrected)"
-                        else -> ""
-                    },
+                    "gain ${gain.oneDecimal()} dB" + if (enabled) "" else " (normalization off)",
             )
         }
     }

@@ -89,8 +89,9 @@ song → YouTube video; Discogs' community-linked videos are not used) → `Reso
 `PlaybackService` → `YoutubeMediaSourceFactory` builds a DASH source from a generated manifest
 (fallback: progressive). On each track transition the service resolves the next result and
 appends it to the player's playlist, so the next track starts without a gap. On each transition
-`VolumeNormalizer` brings a YouTube video (not a YouTube Music song; Settings switch, on by
-default) to the level YouTube Music songs typically have (`Loudness.TARGET_DB`, about -10 LUFS),
+`VolumeNormalizer` brings every track, YouTube Music song or YouTube video (Settings switch, on
+by default), to one standard level (`Loudness.TARGET_DB`, about -10 LUFS, where YouTube Music
+songs typically sit),
 using YouTube's `loudnessDb`, which `DownloaderImpl` records since the extractor drops it:
 player volume to cut, a `LoudnessEnhancer` to boost (max +6 dB). A stream URL YouTube refuses (HTTP 403: expired, or cut off after about a minute)
 is renewed inside the data source (`RenewableStream`: same itag and length, fresh URL), so

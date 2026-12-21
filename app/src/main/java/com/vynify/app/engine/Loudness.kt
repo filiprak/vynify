@@ -57,8 +57,7 @@ object Loudness {
     }
 
     /**
-     * The gain that brings a video to [TARGET_DB], where YouTube Music songs typically sit: loud
-     * videos are turned down fully, quiet ones up by at most [MAX_BOOST_DB] (boosting needs
+     * The gain that brings a track to [TARGET_DB]: loud tracks are turned down fully, quiet ones up by at most [MAX_BOOST_DB] (boosting needs
      * headroom), and implausible values are ignored.
      */
     fun gainDb(loudnessDb: Float?): Float {
@@ -75,7 +74,7 @@ object Loudness {
     const val MAX_BOOST_DB = 6f
 
     /**
-     * Level to bring videos to: the median `loudnessDb` of YouTube Music songs (+4.3 dB in 120
+     * Standard level every track is brought to: the median `loudnessDb` of YouTube Music songs (+4.3 dB in 120
      * songs from 40 mainstream searches, middle half +1.7 to +6.4; videos +3.7), about -10 LUFS.
      * YouTube's own -14 LUFS reference would leave videos clearly quieter than the songs.
      */

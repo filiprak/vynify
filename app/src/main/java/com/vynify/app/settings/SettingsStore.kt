@@ -31,7 +31,7 @@ object SettingsStore {
     val shuffle: StateFlow<Boolean> = _shuffle.asStateFlow()
 
     private val _normalizeVolume = MutableStateFlow(true)
-    /** Play YouTube videos at about the loudness of YouTube Music songs (see `VolumeNormalizer`). */
+    /** Play every track at one standard loudness (see `VolumeNormalizer`). */
     val normalizeVolume: StateFlow<Boolean> = _normalizeVolume.asStateFlow()
 
     fun init(context: Context) {

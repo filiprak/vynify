@@ -108,8 +108,8 @@ fun SettingsScreen(
                 "Normalize volume",
                 checked = state.normalizeVolume,
                 onCheckedChange = onNormalizeVolume,
-                description = "Plays YouTube videos at about the volume of YouTube Music songs, using " +
-                    "YouTube's loudness data, so the level doesn't jump between them.",
+                description = "Plays every track, YouTube Music song or video, at the same standard " +
+                    "volume, using YouTube's loudness data, so the level doesn't jump between them.",
             )
 
             Spacer(Modifier.height(spacing.lg))
