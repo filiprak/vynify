@@ -51,7 +51,7 @@ object MusicEngine {
     private fun searchCandidates(query: String, source: Source): List<Candidate> {
         val handler = youtube.searchQHFactory.fromQuery(query, listOf(source.contentFilter), "")
         return SearchInfo.getInfo(youtube, handler).relatedItems.toTracks(source).map {
-            Candidate(it.id, it.title, it.artist, it.durationSec)
+            Candidate(it.id, it.title, it.artist)
         }
     }
 

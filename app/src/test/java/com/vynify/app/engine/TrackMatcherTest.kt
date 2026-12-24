@@ -8,8 +8,8 @@ class TrackMatcherTest {
     private fun track(title: String, artist: String, durationSec: Long = 0) =
         Track("discogs:1:A1", title, artist, durationSec, null, Origin.DISCOGS)
 
-    private fun c(url: String, title: String, artist: String = "", durationSec: Long = 0) =
-        Candidate(url, title, artist, durationSec)
+    private fun c(url: String, title: String, artist: String = "") =
+        Candidate(url, title, artist)
 
     @Test
     fun stripsExtrasFromTitles() {
@@ -34,9 +34,9 @@ class TrackMatcherTest {
         val best = TrackMatcher.best(
             target,
             listOf(
-                c("live", "Rhiannon (Live)", "Fleetwood Mac", 420),
-                c("cover", "Rhiannon - Cover", "Some Singer", 250),
-                c("studio", "Rhiannon", "Fleetwood Mac", 251),
+                c("live", "Rhiannon (Live)", "Fleetwood Mac"),
+                c("cover", "Rhiannon - Cover", "Some Singer"),
+                c("studio", "Rhiannon", "Fleetwood Mac"),
             ),
         )
         assertEquals("studio", best?.url)
@@ -52,15 +52,17 @@ class TrackMatcherTest {
     @Test
     fun rejectsOtherArtistsAndOtherSongs() {
         val target = track("Warm Ways", "Fleetwood Mac", 230)
-        assertNull(TrackMatcher.best(target, listOf(c("a", "Warm Ways", "Another Band", 230))))
-        assertNull(TrackMatcher.best(target, listOf(c("b", "Monday Morning", "Fleetwood Mac", 230))))
+        assertNull(TrackMatcher.best(target, listOf(c("a", "Warm Ways", "Another Band"))))
+        assertNull(TrackMatcher.best(target, listOf(c("b", "Monday Morning", "Fleetwood Mac"))))
     }
 
     @Test
-    fun rejectsAVeryDifferentLengthWhenTheTitleIsShort() {
+    fun rejectsLongMixesByTheirTitle() {
         val target = track("Crystal", "Fleetwood Mac", 312)
         // An hour-long mix with the same words is not the track
-        assertNull(TrackMatcher.best(target, listOf(c("mix", "Crystal - Fleetwood Mac remix", "DJ", 3600))))
+        assertNull(TrackMatcher.best(target, listOf(c("mix", "Crystal - Fleetwood Mac remix", "DJ"))))
+        assertNull(TrackMatcher.best(target, listOf(c("hour", "Fleetwood Mac - Crystal (1 Hour)", "Fan"))))
+        assertNull(TrackMatcher.best(target, listOf(c("album", "Fleetwood Mac - Crystal (Full Album)", "Fan"))))
     }
 
     @Test
@@ -69,20 +71,55 @@ class TrackMatcherTest {
         assertEquals("v", TrackMatcher.best(target, listOf(c("v", "DEJA VU", "Beyonce")))?.url)
     }
 
-    // Real YouTube results for "Dire Straits Money For Nothing" (title, uploader, length)
+    // Real YouTube results for "Dire Straits Money For Nothing" (title, uploader)
     private val moneyForNothingSongs = listOf(
-        c("remaster", "Money For Nothing (Remastered 1996)", "Dire Straits", 506),
-        c("album", "Money For Nothing", "Dire Straits", 505),
-        c("edit", "Money For Nothing", "Dire Straits", 248),
-        c("karaoke", "Money For Nothing - (Dire Straits)", "Karaoke - Various Artists", 255),
-        c("soundalike", "Money for Nothing (in the style of Dire Straits)", "Pop Music Workshop", 497),
+        c("remaster", "Money For Nothing (Remastered 1996)", "Dire Straits"),
+        c("album", "Money For Nothing", "Dire Straits"),
+        c("edit", "Money For Nothing", "Dire Straits"),
+        c("karaoke", "Money For Nothing - (Dire Straits)", "Karaoke - Various Artists"),
+        c("soundalike", "Money for Nothing (in the style of Dire Straits)", "Pop Music Workshop"),
     )
 
     @Test
-    fun matchesTheSongWhenTheCatalogListsAnotherEditsLength() {
-        // The Brothers In Arms LP has a 7:04 edit; YouTube Music only has 8:26 and 4:08
-        val target = track("Money For Nothing", "Dire Straits", 424)
-        assertEquals("remaster", TrackMatcher.best(target, moneyForNothingSongs)?.url)
+    fun prefersTheCleanTitleWhateverTheCatalogsLength() {
+        for (length in listOf(0L, 248L, 424L, 506L)) {
+            val target = track("Money For Nothing", "Dire Straits", length)
+            assertEquals("album", TrackMatcher.best(target, moneyForNothingSongs)?.url)
+        }
+    }
+
+    // Real YouTube Music results for "Savage Only You"
+    private val onlyYouSongs = listOf(
+        c("extended", "Only You (Extended Version)", "Savage"),
+        c("song", "Only You", "Savage"),
+        c("remix", "Only You (Remix)", "Savage"),
+        c("tech", "Only You (Tech Mix)", "Savage"),
+        c("slow", "Only You (Slow Version)", "Savage"),
+        c("tom", "Only You (Extended Mix)", "Tom Savage"),
+        c("namesakes", "Only You 2014 (30th Anniversary Club Mix)", "The Namesakes meet Savage feat. Asia Ash"),
+        c("obscure", "Only You", "Savage"),
+    )
+
+    @Test
+    fun prefersThePlainSongOverOtherVersionsAndSimilarArtists() {
+        for (length in listOf(0L, 228L, 302L, 373L, 393L, 418L, 431L)) {
+            val target = track("Only You", "Savage", length)
+            assertEquals("song", TrackMatcher.best(target, onlyYouSongs)?.url)
+            assertEquals("song", TrackMatcher.best(target.copy(title = "Only You (Radio Version)"), onlyYouSongs)?.url)
+        }
+    }
+
+    @Test
+    fun picksTheVersionTheCatalogNames() {
+        val target = track("Only You (Extended Version)", "Savage")
+        assertEquals("extended", TrackMatcher.best(target, onlyYouSongs.reversed())?.url)
+    }
+
+    @Test
+    fun prefersAnotherCutByTheArtistOverASimilarlyNamedOne() {
+        val target = track("Only You", "Savage")
+        val results = listOf(c("tom", "Only You", "Tom Savage"), c("extended", "Only You (Extended Version)", "Savage"))
+        assertEquals("extended", TrackMatcher.best(target, results)?.url)
     }
 
     @Test
@@ -90,27 +127,26 @@ class TrackMatcherTest {
         val target = track("Money For Nothing", "Dire Straits", 248)
         val fakes = moneyForNothingSongs.filter { it.url == "karaoke" || it.url == "soundalike" }
         assertNull(TrackMatcher.best(target, fakes))
-        assertNull(TrackMatcher.best(target.copy(durationSec = 506), fakes))
     }
 
     @Test
     fun rejectsFanEditsWithUnrelatedTitleWords() {
         val target = track("Money For Nothing", "Dire Straits", 424)
         val videos = listOf(
-            c("official", "Dire Straits - Money For Nothing (Official Music Video)", "Dire Straits", 279),
-            c("gta", "Dire Straits  - Money for Nothing  - GTA VI Robberies Sequence", "KokiNumberOne", 464),
-            c("reaction", "Dire Straits - Money For Nothing - Reaction Compilation", "Mr Gosling", 794),
+            c("official", "Dire Straits - Money For Nothing (Official Music Video)", "Dire Straits"),
+            c("gta", "Dire Straits  - Money for Nothing  - GTA VI Robberies Sequence", "KokiNumberOne"),
+            c("reaction", "Dire Straits - Money For Nothing - Reaction Compilation", "Mr Gosling"),
         )
         assertEquals("official", TrackMatcher.best(target, videos)?.url)
     }
 
     @Test
-    fun doesNotPenaliseGuestCreditsOrDecorations() {
+    fun ignoresGuestCreditsAndBarelyCountsDecorations() {
         val target = track("So What", "Miles Davis", 562)
-        val song = c("s", "So What (feat. John Coltrane, Cannonball Adderley & Bill Evans)", "Miles Davis", 563)
+        val song = c("s", "So What (feat. John Coltrane, Cannonball Adderley & Bill Evans)", "Miles Davis")
         assertEquals(1.0, TrackMatcher.score(target, song)!!, 1e-9)
-        val video = c("v", "Miles Davis - So What (Official Audio) [HD]", "Miles Davis", 562)
-        assertEquals(1.0, TrackMatcher.score(target, video)!!, 1e-9)
+        val video = c("v", "Miles Davis - So What (Official Audio) [HD]", "Miles Davis")
+        assertEquals(1.0, TrackMatcher.score(target, video)!!, 0.05)
     }
 
     @Test
@@ -119,14 +155,14 @@ class TrackMatcherTest {
         val best = TrackMatcher.best(
             target,
             listOf(
-                // A cover crediting the original artist, exactly the catalog's length
-                c("cover", "Stairway to Heaven (led zeppelin)", "Scott D. Davis", 400),
-                c("song", "Stairway to Heaven (Remaster)", "Led Zeppelin", 483),
+                // A cover crediting the original artist
+                c("cover", "Stairway to Heaven (led zeppelin)", "Scott D. Davis"),
+                c("song", "Stairway to Heaven (Remaster)", "Led Zeppelin"),
             ),
         )
         assertEquals("song", best?.url)
-        val byUploader = TrackMatcher.score(target, c("a", "Stairway To Heaven", "Led Zeppelin", 400))!!
-        val inTitle = TrackMatcher.score(target, c("b", "Led Zeppelin - Stairway To Heaven", "Fan", 400))!!
+        val byUploader = TrackMatcher.score(target, c("a", "Stairway To Heaven", "Led Zeppelin"))!!
+        val inTitle = TrackMatcher.score(target, c("b", "Led Zeppelin - Stairway To Heaven", "Fan"))!!
         assert(byUploader > inTitle)
     }
 
@@ -134,6 +170,6 @@ class TrackMatcherTest {
     fun keepsVersionWordsThatAreThePerformersName() {
         // "Live" here is the band, not a live recording
         val target = track("Lightning Crashes", "Live", 325)
-        assertEquals("s", TrackMatcher.best(target, listOf(c("s", "Lightning Crashes", "Live", 326)))?.url)
+        assertEquals("s", TrackMatcher.best(target, listOf(c("s", "Lightning Crashes", "Live")))?.url)
     }
 }

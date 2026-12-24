@@ -4,28 +4,36 @@ import java.text.Normalizer
 import kotlin.math.abs
 
 /** A YouTube search result that might be the wanted track. */
-data class Candidate(val url: String, val title: String, val artist: String, val durationSec: Long)
+data class Candidate(val url: String, val title: String, val artist: String)
 
 /**
- * Picks the YouTube result that is the same recording as a catalog track. Pure logic: compares
- * title words, artist words and duration, and penalises versions the catalog track isn't
- * (live, remix, cover, karaoke, soundalikes, ...) and titles with unrelated extra words.
+ * Picks the YouTube result that is the same song as a catalog track. Pure logic: compares title
+ * and artist words and prefers the cleanest title, i.e. the one with the fewest words the catalog
+ * doesn't have; other versions (live, remix, cover, karaoke, soundalikes, ...) are ruled out.
+ * Track lengths are deliberately not compared: releases list different edits of a song, so a
+ * close length often belonged to the wrong version.
  */
 object TrackMatcher {
-    private const val MIN_SCORE = 0.6
+    private const val MIN_SCORE = 0.65
     private const val MIN_TITLE = 0.6
     private const val MIN_ARTIST = 0.5
+    private const val TITLE_WEIGHT = 0.6
+    private const val ARTIST_WEIGHT = 0.4
 
-    /** Words that mark a different version of a song unless the catalog title has them too. */
+    /** Words that mark a different recording unless the catalog has them too. */
     private val VERSION_MARKERS = setOf(
-        "live", "remix", "cover", "karaoke", "instrumental", "acoustic", "slowed", "sped",
-        "nightcore", "reverb", "8d", "edit", "mashup", "bootleg", "tutorial", "lesson", "tribute",
-        "reaction",
+        "live", "remix", "cover", "karaoke", "instrumental", "acoustic", "slow", "slowed", "sped",
+        "nightcore", "reverb", "8d", "mashup", "bootleg", "tutorial", "lesson", "tribute",
+        "reaction", "demo", "loop", "hour", "hours",
     )
 
-    /** Phrases of soundalike and karaoke uploads ("in the style of ..."). */
-    private val SOUNDALIKE_PHRASES = listOf(
+    /** Words that mark another cut of the song: fine only when there is no plain one. */
+    private val EDIT_MARKERS = setOf("edit", "mix", "extended", "club", "dub")
+
+    /** Phrases of soundalike and karaoke uploads ("in the style of ...") and whole albums. */
+    private val REJECTED_PHRASES = listOf(
         "in the style of", "originally performed", "made famous", "as performed by",
+        "full album",
     )
 
     /** Words that often decorate the real track's title and say nothing about the version. */
@@ -36,9 +44,23 @@ object TrackMatcher {
         "by", "from", "feat", "ft", "featuring", "with", "x", "vs",
     )
 
+    /** Penalty per [VERSION_MARKERS] word or rejected phrase; one is enough to rule a result out. */
+    private const val VERSION_PENALTY = 0.4
+
+    /** Penalty per [EDIT_MARKERS] word. */
+    private const val EDIT_PENALTY = 0.15
+
     /** Penalty per unrelated extra title word, and its cap. */
     private const val EXTRA_WORD_PENALTY = 0.05
     private const val MAX_EXTRA_PENALTY = 0.3
+
+    /** Penalty per decoration ("Remastered 1996"), and its cap: only decides between equals. */
+    private const val DECORATION_PENALTY = 0.01
+    private const val MAX_DECORATION_PENALTY = 0.05
+
+    /** Penalty per word of the catalog's version ("Extended Version") that the result lacks. */
+    private const val MISSING_WORD_PENALTY = 0.05
+    private const val MAX_MISSING_PENALTY = 0.1
 
     /** Weight of an artist found only in the result's title, not in its uploader name. */
     private const val ARTIST_IN_TITLE_ONLY = 0.7
@@ -71,7 +93,7 @@ object TrackMatcher {
             .maxByOrNull { it.second }
             ?.first
 
-    /** Match score in about [-1, 1], or null when the title or artist clearly differ. */
+    /** Match score, 1 for the same clean title and artist; null when either clearly differs. */
     internal fun score(target: Track, c: Candidate): Double? {
         val wanted = words(coreTitle(target.title))
         val fullTarget = words(target.title + " " + target.artist + " " + target.album.orEmpty())
@@ -80,44 +102,53 @@ object TrackMatcher {
         if (wanted.isEmpty()) return null
         val title = wanted.count { it in titleWords }.toDouble() / wanted.size
         if (title < MIN_TITLE) return null
+        val artist = artistScore(target, c, uploaderWords) ?: return null
 
-        // The artist's own upload beats a title that merely names them; an artist named only in
-        // brackets ("Song (Artist)") is how covers credit the original, so that doesn't count
-        val artistWanted = words(primaryArtist(target.artist))
-        val artist = if (artistWanted.isEmpty()) 1.0 else {
-            val titleOutsideBrackets = words(c.title.replace(BRACKETS, " "))
-            val byUploader = artistWanted.count { it in uploaderWords }.toDouble() / artistWanted.size
-            val anywhere = artistWanted.count { it in uploaderWords || it in titleOutsideBrackets }
-                .toDouble() / artistWanted.size
-            if (anywhere < MIN_ARTIST) return null
-            maxOf(byUploader, ARTIST_IN_TITLE_ONLY * anywhere)
-        }
-
-        // Releases list different edits of a song (LP vs CD vs single), so a length far off
-        // only counts against a result; it rules out nothing but hour-long mixes
-        val duration = when {
-            target.durationSec <= 0 || c.durationSec <= 0 -> 0.5
-            else -> when (abs(target.durationSec - c.durationSec)) {
-                in 0..3 -> 1.0
-                in 4..8 -> 0.8
-                in 9..20 -> 0.4
-                in 21..60 -> 0.0
-                in 61..300 -> -0.3
-                else -> -1.0
-            }
-        }
-
-        val markers = VERSION_MARKERS.count { (it in titleWords || it in uploaderWords) && it !in fullTarget }
+        val versions = VERSION_MARKERS.count { (it in titleWords || it in uploaderWords) && it !in fullTarget }
         val phraseText = " " + (wordList(c.title) + wordList(c.artist)).joinToString(" ") + " "
-        val soundalikes = SOUNDALIKE_PHRASES.count { " $it " in phraseText }
-        // Guest credits are not extras; anything else unrelated hints at a fan edit or compilation
-        val creditless = words(c.title.replace(FEATURING_BRACKET, " ").replace(FEATURING, ""))
-        val extras = creditless.count {
-            it !in fullTarget && it !in NEUTRAL_WORDS && it !in VERSION_MARKERS && !it.all(Char::isDigit)
-        }
-        val penalty = (markers + soundalikes) * 0.3 + minOf(extras * EXTRA_WORD_PENALTY, MAX_EXTRA_PENALTY)
-        return 0.45 * title + 0.3 * artist + 0.25 * duration - penalty
+        val rejectedPhrases = REJECTED_PHRASES.count { " $it " in phraseText }
+
+        // Guest credits are not extras; anything else the catalog doesn't have makes the title
+        // less clean, and unrelated words hint at a fan edit or compilation
+        val added = creditless(c.title) - fullTarget - VERSION_MARKERS
+        val edits = added.count { it in EDIT_MARKERS }
+        val decorations = added.count { it in NEUTRAL_WORDS || it.all(Char::isDigit) }
+        val extras = added.size - edits - decorations
+        val missing = (creditless(target.title) - wanted - NEUTRAL_WORDS).count { it !in titleWords }
+
+        val penalty = (versions + rejectedPhrases) * VERSION_PENALTY +
+            edits * EDIT_PENALTY +
+            minOf(extras * EXTRA_WORD_PENALTY, MAX_EXTRA_PENALTY) +
+            minOf(decorations * DECORATION_PENALTY, MAX_DECORATION_PENALTY) +
+            minOf(missing * MISSING_WORD_PENALTY, MAX_MISSING_PENALTY)
+        return TITLE_WEIGHT * title + ARTIST_WEIGHT * artist - penalty
     }
+
+    /**
+     * How well the result's artist fits, 0..1, or null if it clearly differs. The artist's own
+     * upload beats a title that merely names them, and other words in the uploader's name lower
+     * the score ("Tom Savage" is not "Savage"). An artist named only in brackets
+     * ("Song (Artist)") is how covers credit the original, so that doesn't count.
+     */
+    private fun artistScore(target: Track, c: Candidate, uploaderWords: Set<String>): Double? {
+        val wanted = words(primaryArtist(target.artist))
+        if (wanted.isEmpty()) return 1.0
+        val titleWords = words(c.title.replace(BRACKETS, " "))
+        val anywhere = wanted.count { it in uploaderWords || it in titleWords }.toDouble() / wanted.size
+        if (anywhere < MIN_ARTIST) return null
+
+        val credited = words(target.artist)
+        val own = uploaderWords.count { it in credited }
+        val foreign = uploaderWords.count { it !in credited && it !in NEUTRAL_WORDS }
+        val purity = if (own == 0) 0.0 else own.toDouble() / (own + foreign)
+        val byUploader = purity * wanted.count { it in uploaderWords } / wanted.size
+        val inTitle = wanted.count { it in titleWords }.toDouble() / wanted.size
+        return maxOf(byUploader, ARTIST_IN_TITLE_ONLY * inTitle)
+    }
+
+    /** Title words without guest credits. */
+    private fun creditless(title: String): Set<String> =
+        words(title.replace(FEATURING_BRACKET, " ").replace(FEATURING, ""))
 
     private fun words(s: String): Set<String> = wordList(s).toSet()
 
